@@ -6,15 +6,13 @@ Installable web app (PWA) for the phone, a simplified companion of the Portfolio
 the user's binary `.portfolio` files from Dropbox, shows holdings and performance, and appends purchases and sales.
 There is no server: everything runs in the browser.
 
-`README.md` (in Spanish) has the setup, the scope, the reasons behind the main decisions and the known limits. Read it
-before changing what the app does.
+`README.md` (in Spanish) has the scope, the setup and the known limits. `docs/decisions/` has the reasons behind the
+choices that the code cannot explain: read the ones on the subject before changing what the app does.
 
 ## Stack
 
-- TypeScript 7 (strict), React 19, Vite 8 with `vite-plugin-pwa`; no router, state or UI library
-- `@bufbuild/protobuf` and `fflate` for the file format, Web Crypto for its encryption
-- Vitest 5 with Testing Library and jsdom, Playwright for the end-to-end test
-- pnpm; Cloudflare Workers static assets for hosting
+TypeScript 7 (strict), React 19 and Vite 8, without router, state or UI library. Vitest 5 and Playwright for the tests,
+pnpm, and Cloudflare Workers static assets for hosting.
 
 ## Commands
 
@@ -25,7 +23,7 @@ pnpm exec vitest run src/domain/rates.test.ts # one test file
 pnpm typecheck
 pnpm build
 pnpm e2e                                      # once before: pnpm exec playwright install chromium
-pnpm check                                    # test, then typecheck, build and e2e; the gate for a finished change
+pnpm check                                    # all of the above but dev; the gate for a finished change
 pnpm test:desktop                             # the desktop core reads back what the app writes
 pnpm oracle fixtures                          # regenerates test/fixtures with the desktop core
 pnpm oracle dump <file> <password>
@@ -38,11 +36,9 @@ written.
 ## Structure
 
 - `src/format/`: the `.portfolio` container (encryption, zip, protobuf)
-- `src/domain/`: pure calculations: holdings, performance, prices, exchange rates, trades
-- `src/data/`: ECB rates and their storage, and saving a movement
-- `src/dropbox/`: OAuth and file requests
+- `src/domain/`: pure calculations
+- `src/data/`: ECB rates and saving a movement
 - `src/usePortfolioFiles.ts`: state of the open files: download, unlock, rates, drafts
-- `src/screens/`, `src/ui/`: screens and shared components
 - `src/testing/`: Vitest setup and the fake Dropbox and ECB
 - `oracle/`: Java program that runs the real desktop core, the reference for the tests
 
@@ -53,6 +49,7 @@ written.
 - The files are the user's real data. Saving only appends to the original protobuf bytes, never re-encodes them, and
   uploads against the downloaded Dropbox revision so that a newer version is never overwritten.
 - File passwords and the Dropbox access token stay in memory. Do not persist or log them.
+- Never commit a real portfolio, only the synthetic ones in `test/fixtures/`.
 - `test/fixtures/` and `src/format/client_pb.ts` are generated. Do not edit them by hand; the command for the second is
   at the top of `client.proto`.
 - `pnpm test` runs `*.speed.test.ts` apart, after the rest, because it measures CPU time. Arguments added to `pnpm test`
@@ -62,6 +59,6 @@ written.
 - The app may be served from a subpath (`VITE_BASE`; the e2e test uses `/cartera/`), so build URLs from
   `import.meta.env.BASE_URL`.
 - `public/licencias.txt` is updated by hand when a bundled library is added or changed.
-- Never commit a real portfolio. `.gitignore` lets through only the synthetic ones in `test/fixtures/`.
-- `pnpm run deploy` publishes to production, and `pnpm deploy` without `run` is a different pnpm command. Do not change
-  the worker's name in `wrangler.jsonc`: Dropbox redirects to its address and each phone's storage is tied to it.
+- pnpm rejects packages published less than a day ago, and `pnpm add` may write an exception for them in a new
+  `pnpm-workspace.yaml`. Use an older version instead of keeping the exception.
+- `pnpm run deploy` publishes to production, and `pnpm deploy` without `run` is a different pnpm command.

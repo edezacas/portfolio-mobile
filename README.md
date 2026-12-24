@@ -42,6 +42,11 @@ el movimiento añadido en el móvil se pierde. Al volver a abrirlo en el escrito
    # VITE_DROPBOX_APP_KEY=tu_app_key
    ```
 
+La App key queda escrita en los ficheros construidos: identifica a la aplicación, no da acceso a tu Dropbox.
+
+El permiso que queda guardado en el móvil sí alcanza a todo tu Dropbox. Para revocarlo, usa **Desconectar Dropbox** en
+la aplicación o, en dropbox.com, Configuración → Aplicaciones conectadas.
+
 ## Probarla
 
 Hacen falta Node.js y [pnpm](https://pnpm.io/es/installation).
@@ -51,7 +56,8 @@ pnpm install
 pnpm dev
 ```
 
-Abre `http://localhost:5173/`.
+Abre `http://localhost:5173/` en el propio ordenador. Desde el móvil, con `http://<IP del ordenador>:5173`, no funciona:
+el navegador solo permite el cifrado que necesita la aplicación en HTTPS o en `localhost`.
 
 ## Publicarla en Cloudflare Workers
 
@@ -74,9 +80,6 @@ Para publicar, esa vez y las siguientes:
 pnpm run deploy   # con «run»: `pnpm deploy` es otra cosa
 ```
 
-Pasa las comprobaciones, construye y publica. Indica siempre la cuenta y la sesión: así no publica en la que esté
-abierta por defecto en el ordenador, que puede ser de otro proyecto.
-
 ## Publicarla en otro alojamiento
 
 ```sh
@@ -92,11 +95,6 @@ VITE_BASE=/portfolio/ pnpm build
 
 `public/_headers` contiene cabeceras de seguridad que solo entienden Cloudflare y Netlify; en otro alojamiento hay que
 configurarlas aparte.
-
-La App key queda escrita en los ficheros construidos: identifica a la aplicación, no da acceso a tu Dropbox.
-
-En el móvil no sirve abrir `http://<IP del ordenador>:5173`: el navegador solo permite el cifrado que necesita la
-aplicación en HTTPS (o en `localhost`).
 
 ## Instalarla en el móvil
 
@@ -114,62 +112,23 @@ versión instalada.
 Dropbox guarda el historial: en [dropbox.com](https://www.dropbox.com), busca el fichero, abre su menú **···** →
 **Historial de versiones** y restaura la que quieras. El tiempo que se conservan depende de tu plan.
 
-## Comprobaciones
-
-```sh
-pnpm exec playwright install chromium  # solo la primera vez
-pnpm check                             # tipos, pruebas, build y la prueba de extremo a extremo
-pnpm test:desktop                      # el núcleo del escritorio lee lo que escribe la aplicación
-pnpm oracle fixtures                   # regenera los datos de prueba con el núcleo del escritorio
-pnpm oracle dump <fichero> <contraseña>
-```
-
-`test:desktop` y `oracle` necesitan Docker y el escritorio instalado (`PORTFOLIO_HOME` indica su carpeta
-`plugins`).
-
-## Decisiones
-
-- **PWA sin servidor**: no hay nada que mantener ni nadie más por quien pasen tus datos.
-- **Acceso a todo Dropbox, no a una carpeta de la aplicación**: los ficheros se quedan donde están. A cambio, el
-  token guardado en el móvil podría llegar a todo tu Dropbox; puedes revocarlo con «Desconectar Dropbox» o en
-  dropbox.com → Configuración → Aplicaciones conectadas.
-- **Se guarda en el fichero real, añadiendo al final y comprobando la revisión**: lo que ya había no se reescribe,
-  y si Dropbox tiene una versión más nueva se recarga y se vuelve a añadir en lugar de pisarla.
-- **Precios del fichero**: las cifras coinciden con las que muestra el escritorio.
-- **Tipos de cambio elegidos como en el escritorio**: primero los que el fichero guarda como valores (por ejemplo
-  un «EUR/USD»), combinados con los del BCE y con los fijos del escritorio (dirham, peniques…). Cuando no hay
-  ninguno, la aplicación lo dice en lugar de tomar un 1. Un valor de tipo de cambio sin precios, como uno recién
-  creado, se ignora.
-- **También ficheros sin contraseña**: se abren y se guardan sin cifrar, como estaban. A cambio, los puede leer
-  cualquiera que llegue a ellos en tu Dropbox.
-- **Los tipos del BCE se guardan en el móvil, por fichero**: el fichero se ve al momento mientras se piden los
-  nuevos, y también cuando el BCE no responde, avisando de hasta qué día llegan; solo se guardan los tipos,
-  que son públicos.
-- **Contraseñas solo en memoria**: no quedan en el móvil; se piden otra vez al abrir.
-- **Siempre oscura, también con el móvil en modo claro**: así hay una sola paleta que cuidar. A cambio, a pleno sol se
-  lee peor que una clara.
-- **Las versiones nuevas se avisan, no se instalan solas**: instalarlas recarga la aplicación, y con ello se pierden las
-  contraseñas y el movimiento a medias, que solo están en memoria.
-- **La letra va dentro de la aplicación**: funciona sin conexión y no se pide nada a Google.
-- **Las fórmulas del escritorio como referencia, comprobadas con su propio núcleo**: así las dos aplicaciones
-  dan los mismos números.
-
 ## Límites
 
 - Solo ficheros binarios, con o sin contraseña. Los XML, cifrados o no, hay que guardarlos como binario en el
   escritorio (menú Archivo > Guardar como).
-- El BCE responde a veces en un instante y a veces tarda casi un minuto, también si se le piden solo unos días. Cada
-  petición, que trae el historial completo de las divisas del fichero, se abandona a los 60 segundos: sin tipos ya
-  descargados que sirvan para el fichero, este no se abre hasta que el servicio responda.
-- Los valores nuevos se crean en el escritorio.
+- Los tipos de cambio del BCE pueden tardar hasta un minuto. Mientras tanto se usan los últimos descargados; la primera
+  vez que se abre un fichero que los necesita, hay que esperar a que el servicio responda.
 - Un fichero con movimientos en una moneda sin tipo de cambio (ni en el fichero, ni del BCE, ni fijo) no se puede
   abrir; si solo la usan valores o cuentas sin movimientos, se abre, pero no se comparan ni se les añaden
   movimientos aquí.
-- Si al actualizar o al guardar resulta que el fichero ya no se puede mostrar, desaparecen sus cifras anteriores
-  hasta que se pueda. Sin conexión o si Dropbox falla, se siguen viendo.
 - Los ficheros no se suman entre sí.
 - Lo que estés rellenando vive en memoria: se pierde si cierras o recargas la aplicación, también al volver a
   conectar con Dropbox cuando la sesión ha caducado.
+
+## Desarrollo
+
+[AGENTS.md](AGENTS.md) explica los comandos, la estructura y lo que conviene saber antes de tocar el código.
+[docs/decisions](docs/decisions) recoge el porqué de las decisiones principales. Ambos están en inglés.
 
 ## Licencia
 
@@ -182,5 +141,4 @@ siguen los del escritorio. Ese código es © Andreas Buchen y colaboradores; el 
 
 Quien la publique en una web abierta la está distribuyendo: tiene que decir ahí cómo conseguir el código fuente. El
 aviso de la aplicación enlaza a este repositorio; si la modificas, cambia ese enlace por el de tu versión
-(`src/ui/LegalNotice.tsx`). Los avisos de las librerías que lleva dentro, como React, están en `public/licencias.txt`:
-hay que actualizarlo a mano al añadir o cambiar una.
+(`src/ui/LegalNotice.tsx`). Los avisos de las librerías que lleva dentro, como React, están en `public/licencias.txt`.
