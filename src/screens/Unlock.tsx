@@ -1,15 +1,42 @@
 import { useState, type FormEvent } from 'react';
 
-export function Unlock({ error, onUnlock }: { error?: string; onUnlock: (password: string) => void }) {
+export function Unlock({
+  error,
+  canRemember,
+  onUnlock,
+  onFingerprint,
+}: {
+  error?: string;
+  /** whether the phone can keep the password behind the fingerprint */
+  canRemember: boolean;
+  onUnlock: (password: string, remember: boolean) => void;
+  /** only if there is a password kept; fails if the fingerprint is not given */
+  onFingerprint?: () => Promise<void>;
+}) {
   const [password, setPassword] = useState('');
+  // who already uses it wants to go on doing so
+  const [remember, setRemember] = useState(!!onFingerprint);
+  const [failed, setFailed] = useState(false);
+  const shownError = failed ? 'No se ha podido usar la huella. Inténtalo otra vez o escribe la contraseña.' : error;
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    onUnlock(password);
+    setFailed(false);
+    onUnlock(password, canRemember && remember);
+  }
+
+  async function useFingerprint() {
+    setFailed(false);
+    await onFingerprint!().catch(() => setFailed(true));
   }
 
   return (
     <form className="card unlock" onSubmit={submit}>
+      {onFingerprint && (
+        <button type="button" className="primary" onClick={useFingerprint}>
+          Abrir con huella
+        </button>
+      )}
       <label>
         Contraseña
         <input
@@ -20,15 +47,25 @@ export function Unlock({ error, onUnlock }: { error?: string; onUnlock: (passwor
           onChange={(event) => setPassword(event.target.value)}
         />
       </label>
-      {error && (
+      {shownError && (
         <p className="error" role="alert">
-          {error}
+          {shownError}
         </p>
       )}
-      <button type="submit" className="primary">
+      {canRemember && (
+        <label className="remember">
+          <input type="checkbox" checked={remember} onChange={(event) => setRemember(event.target.checked)} />
+          Usar la huella la próxima vez
+        </label>
+      )}
+      <button type="submit" className={onFingerprint ? undefined : 'primary'}>
         Abrir
       </button>
-      <p className="secondary">La contraseña no se guarda: se vuelve a pedir al abrir de nuevo la aplicación.</p>
+      <p className="secondary">
+        {canRemember && remember
+          ? 'La contraseña se guarda cifrada en este móvil. Se abre con tu huella o con lo que uses para desbloquearlo, como el PIN.'
+          : 'La contraseña no se guarda: se vuelve a pedir al abrir de nuevo la aplicación.'}
+      </p>
     </form>
   );
 }

@@ -402,8 +402,13 @@ button.entry {
 }
 
 /* the usual background of a button is the one of the card */
-.notice button {
+.notice button,
+.unlock button:not(.primary) {
   background: var(--line);
+}
+
+.notice button + button {
+  margin-left: 8px;
 }
 
 .unlock {
@@ -425,6 +430,21 @@ button.entry {
   background: var(--page);
   border: 1px solid var(--line);
   border-radius: 12px;
+}
+
+.unlock .remember {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+}
+
+.unlock .remember input {
+  width: 20px;
+  min-height: 20px;
+  margin: 0;
+  flex: none;
+  accent-color: var(--accent);
 }
 
 .periods {

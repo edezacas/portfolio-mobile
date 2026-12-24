@@ -179,3 +179,38 @@ test('a new version is announced and installed without closing the app', async (
   const waiting = () => page.evaluate(async () => (await navigator.serviceWorker.ready).waiting !== null);
   expect(await waiting()).toBe(false);
 });
+
+test('the fingerprint opens the file the next time', async ({ page }) => {
+  await fakeServices(page);
+  // Chromium's own simulated phone, with the encryption keys of the real ones
+  const devtools = await page.context().newCDPSession(page);
+  await devtools.send('WebAuthn.enable');
+  await devtools.send('WebAuthn.addVirtualAuthenticator', {
+    options: {
+      protocol: 'ctap2',
+      ctap2Version: 'ctap2_1',
+      transport: 'internal',
+      hasResidentKey: true,
+      hasUserVerification: true,
+      isUserVerified: true,
+      automaticPresenceSimulation: true,
+      hasPrf: true,
+    },
+  });
+  await page.goto('./');
+  await page.getByRole('button', { name: 'Conectar con Dropbox' }).click();
+  await page.getByRole('checkbox', { name: 'fondos.portfolio' }).check();
+  await page.getByRole('button', { name: 'Usar 1 fichero' }).click();
+  await page.getByLabel('Contraseña').fill(PASSWORD);
+  await page.getByLabel('Usar la huella la próxima vez').check();
+  await fitsWidth(page);
+  await page.getByRole('button', { name: 'Abrir', exact: true }).click();
+  await expect(page.getByTestId('total')).toBeVisible();
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('portfolio.fingerprint'))).not.toBeNull();
+  expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain(PASSWORD);
+
+  await page.reload();
+  await fitsWidth(page);
+  await page.getByRole('button', { name: 'Abrir con huella' }).click();
+  await expect(page.getByTestId('total')).toBeVisible();
+});

@@ -9,6 +9,7 @@ import { version } from '../package.json';
 import { App } from './App';
 import { PClientSchema, PTransaction_Type as Type, type PClient } from './format/client_pb';
 import { openPortfolioFile } from './format/portfolioFile';
+import { fakeFingerprint } from './testing/fakeFingerprint';
 import {
   encryptPortfolio,
   fakeAbortTimeout,
@@ -1166,6 +1167,214 @@ describe('prices from Yahoo', () => {
     expect(client.transactions).toHaveLength(3);
     expect(client.securities.map((security) => security.prices.length)).toEqual([1, 1]);
     expect(client.securities.some((security) => security.latest)).toBe(false);
+  });
+});
+
+describe('the fingerprint', () => {
+  const REMEMBER = 'Usar la huella la próxima vez';
+  const OPEN = 'Abrir con huella';
+  const remember = () => screen.findByLabelText<HTMLInputElement>(REMEMBER, undefined, { timeout: 4000 });
+  const STORED = 'portfolio.fingerprint';
+  const saved = () => waitFor(() => expect(localStorage.getItem(STORED)).toContain('passwords'));
+
+  /** Opens a file typing its password, and asks to use the fingerprint. */
+  async function enrol(password = PASSWORD) {
+    await user.click(await remember());
+    await unlock(password);
+  }
+  function reopen() {
+    cleanup();
+    open();
+  }
+
+  it('is not offered when the phone cannot protect the password with it', async () => {
+    fakeFingerprint({ available: false });
+    fakeDropbox({ [BASIC]: fondos });
+    chosen(BASIC);
+    open();
+    await passwordField();
+    // the answer about the phone comes later than the field
+    await act(async () => {});
+    expect(screen.queryByLabelText(REMEMBER)).toBeNull();
+    expect(screen.queryByRole('button', { name: OPEN })).toBeNull();
+  });
+
+  it('is used only if the user asks for it', async () => {
+    const phone = fakeFingerprint();
+    fakeDropbox({ [BASIC]: fondos });
+    chosen(BASIC);
+    open();
+    expect((await remember()).checked).toBe(false);
+    screen.getByText(/La contraseña no se guarda/);
+    await unlock(PASSWORD);
+    await total();
+    expect(phone.asked).toEqual([]);
+    expect(localStorage.getItem(STORED)).toBeNull();
+  });
+
+  it.each([
+    ['gives the key when created', true, ['create', 'get']],
+    ['gives the key only afterwards', false, ['create', 'get', 'get']],
+  ])('opens the file the next time, on a phone that %s', async (_, atCreate, asked) => {
+    const phone = fakeFingerprint({ atCreate });
+    fakeDropbox({ [BASIC]: fondos });
+    chosen(BASIC);
+    open();
+    await enrol();
+    expect(await total()).toBe(BASIC_TOTAL);
+    await saved();
+    expect(Object.values(localStorage).join()).not.toContain(PASSWORD);
+
+    reopen();
+    await click(OPEN);
+    expect(await total()).toBe(BASIC_TOTAL);
+    expect(phone.asked).toEqual(asked);
+  });
+
+  it('opens at once all the files, each with its password', async () => {
+    const phone = fakeFingerprint();
+    fakeDropbox({ [BASIC]: fondos, [MULTI]: await encryptPortfolio(deposit(777_700n), 'otra') });
+    chosen(BASIC, MULTI);
+    open();
+    await enrol();
+    await total();
+    await saved();
+    await tab('ibkr');
+    // it stays chosen, and does not ask for the fingerprint again
+    expect((await remember()).checked).toBe(true);
+    await unlock('otra');
+    expect(await total()).toBe('7.777,00 €');
+    await waitFor(() => expect(Object.keys(JSON.parse(localStorage.getItem(STORED)!).passwords)).toEqual([BASIC, MULTI]));
+    expect(phone.asked).toEqual(['create']);
+
+    reopen();
+    await click(OPEN);
+    expect(await total()).toBe(BASIC_TOTAL);
+    await tab('ibkr');
+    expect(await total()).toBe('7.777,00 €');
+    expect(phone.asked).toEqual(['create', 'get']);
+  });
+
+  it('lets type the password when the fingerprint fails', async () => {
+    const phone = fakeFingerprint();
+    fakeDropbox({ [BASIC]: fondos });
+    chosen(BASIC);
+    open();
+    await enrol();
+    await total();
+    await saved();
+
+    reopen();
+    phone.accept = false;
+    await click(OPEN);
+    await see('No se ha podido usar la huella. Inténtalo otra vez o escribe la contraseña.');
+    await user.click(await remember());
+    await unlock('mala');
+    await see('Contraseña incorrecta');
+    await unlock(PASSWORD);
+    expect(await total()).toBe(BASIC_TOTAL);
+  });
+
+  it('asks for a password changed in the desktop once, and keeps the new one', async () => {
+    const phone = fakeFingerprint();
+    const fake = fakeDropbox({ [BASIC]: fondos });
+    chosen(BASIC);
+    open();
+    await enrol();
+    await total();
+    await saved();
+
+    fake.files[BASIC] = await encryptPortfolio(deposit(777_700n), 'nueva');
+    reopen();
+    await click(OPEN);
+    await see('Ninguna contraseña guardada abre este fichero. Escríbela.');
+    const before = localStorage.getItem(STORED);
+    await unlock('nueva');
+    expect(await total()).toBe('7.777,00 €');
+    await waitFor(() => expect(localStorage.getItem(STORED)).not.toBe(before));
+
+    reopen();
+    await click(OPEN);
+    expect(await total()).toBe('7.777,00 €');
+    expect(phone.asked).toEqual(['create', 'get', 'get']);
+  });
+
+  it('does not ask for it with a wrong password', async () => {
+    const phone = fakeFingerprint();
+    fakeDropbox({ [BASIC]: fondos });
+    chosen(BASIC);
+    open();
+    await enrol('mala');
+    await see('Contraseña incorrecta');
+    expect(phone.asked).toEqual([]);
+    expect(localStorage.getItem(STORED)).toBeNull();
+  });
+
+  it('says that the password was not saved, and lets try again', async () => {
+    const phone = fakeFingerprint();
+    phone.accept = false;
+    fakeDropbox({ [BASIC]: fondos });
+    chosen(BASIC);
+    open();
+    await enrol();
+    await see('No se ha guardado la contraseña con la huella.');
+    expect(await total()).toBe(BASIC_TOTAL);
+
+    phone.accept = true;
+    await click('Reintentar');
+    await saved();
+    await waitFor(() => expect(screen.queryByText(/No se ha guardado la contraseña/)).toBeNull());
+  });
+
+  it('stores nothing when it turns out that the phone gives no key', async () => {
+    fakeFingerprint({ prf: false });
+    fakeDropbox({ [BASIC]: fondos });
+    chosen(BASIC);
+    open();
+    await enrol();
+    await see('Este móvil no permite guardar la contraseña con la huella.');
+    expect(localStorage.getItem(STORED)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Reintentar' })).toBeNull();
+    await click('Entendido');
+    expect(screen.queryByText(/Este móvil no permite/)).toBeNull();
+  });
+
+  it('is forgotten from the menu, and when disconnecting', async () => {
+    fakeFingerprint();
+    fakeDropbox({ [BASIC]: fondos });
+    chosen(BASIC);
+    open();
+    await enrol();
+    await total();
+    await saved();
+    await menu('Dejar de usar la huella');
+    expect(localStorage.getItem(STORED)).toBeNull();
+    await click('Menú');
+    expect(screen.queryByRole('button', { name: 'Dejar de usar la huella' })).toBeNull();
+    await click('Menú');
+
+    reopen();
+    await enrol();
+    await total();
+    await saved();
+    await menu('Desconectar Dropbox');
+    expect(localStorage.getItem(STORED)).toBeNull();
+  });
+
+  it('forgets the password of a file no longer chosen', async () => {
+    fakeFingerprint();
+    fakeDropbox({ [BASIC]: fondos, '/Personal/otro.portfolio': fixture('basic-plain.portfolio') });
+    chosen(BASIC, '/Personal/otro.portfolio');
+    open();
+    await enrol();
+    await total();
+    await saved();
+    await menu('Cambiar ficheros');
+    await click('Personal');
+    await user.click(await screen.findByRole('checkbox', { name: /fondos\.portfolio/ }));
+    await click('Usar 1 fichero');
+    await total();
+    expect(localStorage.getItem(STORED)).toBeNull();
   });
 });
 

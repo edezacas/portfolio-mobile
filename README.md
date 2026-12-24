@@ -114,6 +114,15 @@ Las versiones nuevas se descargan solas al abrir la aplicación o al volver a el
 instalarla en el momento; si no, se aplica la siguiente vez que la abres tras cerrarla del todo. **Acerca de** muestra la
 versión instalada.
 
+## Abrir los ficheros con la huella
+
+Al escribir la contraseña, marca **Usar la huella la próxima vez**. La casilla solo aparece si el móvil y el navegador lo
+permiten. La contraseña queda en el móvil, cifrada con una clave que este solo entrega al comprobar tu huella, tu cara o
+lo que uses para desbloquearlo: quien sepa tu PIN también podría abrir los ficheros.
+
+Para dejar de usarla, menú ⋮ → **Dejar de usar la huella**. Hazlo también si has borrado del móvil la llave de acceso
+«Portfolio móvil»: después podrás volver a activarla.
+
 ## Recuperar una versión anterior de un fichero
 
 Dropbox guarda el historial: en [dropbox.com](https://www.dropbox.com), busca el fichero, abre su menú **···** →

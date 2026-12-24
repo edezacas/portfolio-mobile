@@ -50,7 +50,8 @@ written.
 - The files are the user's real data. Saving only appends to the original protobuf bytes, never re-encodes them, and
   uploads against the downloaded Dropbox revision so that a newer version is never overwritten.
 - The `client` that the screens get carries prices from Yahoo that are not in the file. Never write it back.
-- File passwords and the Dropbox access token stay in memory. Do not persist or log them.
+- File passwords and the Dropbox access token stay in memory. Do not persist or log them. The only exception is
+  `src/data/fingerprint.ts`, which stores the passwords encrypted when the user asks for it.
 - Never commit a real portfolio, only the synthetic ones in `test/fixtures/`.
 - `test/fixtures/` and `src/format/client_pb.ts` are generated. Do not edit them by hand; the command for the second is
   at the top of `client.proto`.

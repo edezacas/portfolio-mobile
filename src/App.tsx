@@ -12,6 +12,7 @@ import { Home } from './screens/Home';
 import { Unlock } from './screens/Unlock';
 import { formatDay } from './ui/formatters';
 import { Cross, Sheet } from './ui/Sheet';
+import { useFingerprint } from './useFingerprint';
 import { useNewVersion } from './useNewVersion';
 import { usePortfolioFiles } from './usePortfolioFiles';
 
@@ -56,6 +57,7 @@ function Session({ appKey }: { appKey: string }) {
 
   const [period, setPeriod] = useState<Period>('YTD');
   const install = useNewVersion();
+  const fingerprint = useFingerprint();
   const portfolios = usePortfolioFiles({
     dropbox,
     paths: connected ? files.map((file) => file.path) : [],
@@ -68,7 +70,8 @@ function Session({ appKey }: { appKey: string }) {
     for (const key of Object.keys(localStorage)) {
       if (key.startsWith('portfolio.benchmarks:') || key.startsWith(RATES_KEY_PREFIX)) localStorage.removeItem(key);
     }
-    portfolios.forgetDrafts();
+    fingerprint.forget();
+    portfolios.forget();
     setFiles([]);
     setActive(undefined);
     setChoosing(false);
@@ -91,6 +94,7 @@ function Session({ appKey }: { appKey: string }) {
           for (const { path } of files) {
             if (!chosen.some((file) => file.path === path)) forgetRates(path);
           }
+          fingerprint.keep(chosen.map((file) => file.path));
           setFiles(chosen);
           setChoosing(false);
         }}
@@ -150,6 +154,11 @@ function Session({ appKey }: { appKey: string }) {
                 <button type="button" onClick={() => choose(() => setChoosing(true))}>
                   Cambiar ficheros
                 </button>
+                {fingerprint.active && (
+                  <button type="button" onClick={() => choose(fingerprint.forget)}>
+                    Dejar de usar la huella
+                  </button>
+                )}
                 <button type="button" onClick={() => choose(() => setAboutOpen(true))}>
                   Acerca de
                 </button>
@@ -174,6 +183,23 @@ function Session({ appKey }: { appKey: string }) {
             </button>
           </div>
         )}
+        {fingerprint.unsaved && (
+          <div role="status" className="card notice">
+            <p className="warning">
+              {fingerprint.unsaved.possible
+                ? 'No se ha guardado la contraseña con la huella.'
+                : 'Este móvil no permite guardar la contraseña con la huella.'}
+            </p>
+            {fingerprint.unsaved.possible && (
+              <button type="button" onClick={fingerprint.unsaved.retry}>
+                Reintentar
+              </button>
+            )}
+            <button type="button" onClick={fingerprint.dismiss}>
+              {fingerprint.unsaved.possible ? 'Ahora no' : 'Entendido'}
+            </button>
+          </div>
+        )}
         {/* the screen that says it is gone with the figures: without this the save would look failed */}
         {!open && portfolios.saved(path) && (
           <div role="status" className="card notice">
@@ -187,7 +213,19 @@ function Session({ appKey }: { appKey: string }) {
         )}
         {data && !loading && !data.unpriced && <p role="status">Esperando los precios de Yahoo…</p>}
         {needsPassword ? (
-          <Unlock key={path} error={fileError} onUnlock={(password) => portfolios.unlock(path, password)} />
+          <Unlock
+            key={path}
+            error={fileError}
+            canRemember={fingerprint.available}
+            onUnlock={(password, remember) =>
+              portfolios.unlock(path, password, () => {
+                if (remember) void fingerprint.save(path, password);
+              })
+            }
+            onFingerprint={
+              fingerprint.active ? async () => portfolios.unlockAll(await fingerprint.open()) : undefined
+            }
+          />
         ) : (
           fileError && (
             <div role="alert" className="card notice">

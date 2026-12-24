@@ -113,6 +113,8 @@ export function usePortfolioFiles({
 }) {
   const [states, setStates] = useState<Record<string, FileState>>({});
   const slots = useRef(new Map<string, Slot>());
+  /** the passwords kept behind the fingerprint, once it has been given */
+  const kept = useRef<string[]>([]);
   // apart from the slots: a movement outlives its file being closed, for instance when the session expires
   const [drafts, setDrafts] = useState<Record<string, Draft | undefined>>({});
 
@@ -219,14 +221,14 @@ export function usePortfolioFiles({
   }
 
   /** Without a typed password, tries the ones already known and asks only if none opens the file. */
-  async function decrypt(path: string, slot: Slot, latest: () => boolean, typed?: string) {
+  async function decrypt(path: string, slot: Slot, latest: () => boolean, typed?: string, onOpened?: () => void) {
     // a file without password must neither take one nor make one known
     const encrypted = isEncrypted(slot.bytes!);
     if (!encrypted) slot.password = undefined;
     const tried = new Set<string>();
     for (;;) {
       // read again on every round: another file may have been unlocked meanwhile
-      const known = [slot.password, ...[...slots.current.values()].map((other) => other.password), ''];
+      const known = [slot.password, ...[...slots.current.values()].map((other) => other.password), ...kept.current, ''];
       const candidates = !encrypted ? [''] : typed === undefined ? known : [typed];
       const password = candidates.find(
         (candidate): candidate is string => candidate !== undefined && !tried.has(candidate),
@@ -249,6 +251,7 @@ export function usePortfolioFiles({
       // any other complaint about the content comes after the password has opened it
       if (encrypted && (file || reason === 'unsupported-format' || reason === 'newer-version')) {
         slot.password = password;
+        onOpened?.();
         unlockOthers();
       }
       if (file) await show(path, latest, file);
@@ -267,7 +270,9 @@ export function usePortfolioFiles({
       loading: false,
       needsPassword: true,
       data: undefined,
-      ...(typed !== undefined && { error: FILE_ERRORS['wrong-password'] }),
+      ...(typed !== undefined
+        ? { error: FILE_ERRORS['wrong-password'] }
+        : kept.current.length > 0 && { error: 'Ninguna contraseña guardada abre este fichero. Escríbela.' }),
     });
   }
 
@@ -323,17 +328,28 @@ export function usePortfolioFiles({
   return {
     state: (path: string): FileState => states[path] ?? { loading: true },
 
-    unlock(path: string, password: string) {
+    /** `onOpened` is called as soon as the password proves to be the right one. */
+    unlock(path: string, password: string, onOpened?: () => void) {
       const slot = slots.current.get(path)!;
       const latest = start(path, slot);
       slot.locked = false;
       patch(path, { loading: true, error: undefined });
-      void decrypt(path, slot, latest, password);
+      void decrypt(path, slot, latest, password, onOpened);
+    },
+
+    /** Tries these passwords on all the files that wait for one, now and later. */
+    unlockAll(passwords: string[]) {
+      kept.current = passwords;
+      unlockOthers();
     },
 
     reload: (path: string) => void load(path),
 
-    forgetDrafts: () => setDrafts({}),
+    /** What outlives the files being closed. */
+    forget() {
+      kept.current = [];
+      setDrafts({});
+    },
 
     /** Whether a movement of any file is on its way to Dropbox. */
     saving: Object.values(drafts).some((draft) => draft?.pending?.saving),
