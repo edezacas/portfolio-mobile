@@ -53,7 +53,27 @@ pnpm dev
 
 Abre `http://localhost:5173/`.
 
-## Construirla y publicarla
+## Publicarla en Cloudflare Workers
+
+Se sirve como ficheros estáticos en `https://app.<subdominio>.workers.dev/`. La primera vez:
+
+1. En la cuenta de Cloudflare, abre **Workers & Pages** y elige el subdominio `workers.dev`. No lo cambies después:
+   Dropbox devuelve a esa dirección, y cada móvil guarda allí la conexión y los ficheros elegidos.
+2. Crea un token de API con la plantilla **Edit Cloudflare Workers**, limitado a esa cuenta.
+3. Escribe en `.env.local` el identificador de la cuenta (`CLOUDFLARE_ACCOUNT_ID`) y el token
+   (`CLOUDFLARE_API_TOKEN`). El token es secreto.
+4. Añade la dirección, con la barra final, a las **Redirect URIs** de la aplicación de Dropbox.
+
+Para publicar, esa vez y las siguientes:
+
+```sh
+pnpm run deploy   # con «run»: `pnpm deploy` es otra cosa
+```
+
+Pasa las comprobaciones, construye y publica. Si faltan la cuenta o el token, no hace nada: usaría la sesión de
+Cloudflare abierta en el ordenador, que puede ser de otro proyecto.
+
+## Publicarla en otro alojamiento
 
 ```sh
 pnpm build
@@ -65,6 +85,9 @@ la raíz del dominio, indica la ruta, con sus dos barras:
 ```sh
 VITE_BASE=/portfolio/ pnpm build
 ```
+
+`public/_headers` contiene cabeceras de seguridad que solo entienden Cloudflare y Netlify; en otro alojamiento hay que
+configurarlas aparte.
 
 La App key queda escrita en los ficheros construidos: identifica a la aplicación, no da acceso a tu Dropbox.
 
@@ -148,5 +171,5 @@ siguen los del escritorio. Ese código es © Andreas Buchen y colaboradores; el 
 
 Quien la publique en una web abierta la está distribuyendo: tiene que decir ahí cómo conseguir el código fuente. El
 aviso de la aplicación enlaza a este repositorio; si la modificas, cambia ese enlace por el de tu versión
-(`src/ui/LegalNotice.tsx`). También tiene que incluir los avisos de licencia de las librerías que lleva dentro, como
-React.
+(`src/ui/LegalNotice.tsx`). Los avisos de las librerías que lleva dentro, como React, están en `public/licencias.txt`:
+hay que actualizarlo a mano al añadir o cambiar una.

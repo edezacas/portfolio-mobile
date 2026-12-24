@@ -153,6 +153,8 @@ describe('legal notice', () => {
     expect(licence.getAttribute('href')).toBe('https://www.eclipse.org/legal/epl-v10.html');
     const source = screen.getByRole('link', { name: 'Código fuente' });
     expect(source.getAttribute('href')).toBe('https://github.com/edezacas/portfolio-mobile');
+    const libraries = screen.getByRole('link', { name: 'Licencias de terceros' });
+    expect(libraries.getAttribute('href')).toBe('/licencias.txt');
   };
 
   it('is shown before connecting', async () => {

@@ -10,6 +10,10 @@ export function LegalNotice() {
       <a href="https://github.com/edezacas/portfolio-mobile" target="_blank" rel="noreferrer">
         Código fuente
       </a>
+      .{' '}
+      <a href={`${import.meta.env.BASE_URL}licencias.txt`} target="_blank" rel="noreferrer">
+        Licencias de terceros
+      </a>
       .
     </p>
   );

@@ -129,3 +129,15 @@ test('from connecting to adding a purchase', async ({ page }, testInfo) => {
   expect(new URL(scope).pathname).toBe('/cartera/');
   expect(problems).toEqual([]);
 });
+
+test('the licences of the libraries open once the app is installed', async ({ page }) => {
+  await page.goto('');
+  // the service worker controls the page from the second load
+  await page.evaluate(async () => void (await navigator.serviceWorker.ready));
+  await page.reload();
+  expect(await page.evaluate(() => navigator.serviceWorker.controller !== null)).toBe(true);
+
+  const opened = page.waitForEvent('popup');
+  await page.getByRole('link', { name: 'Licencias de terceros' }).click();
+  await expect((await opened).locator('body')).toContainText('Copyright (c) Meta Platforms, Inc. and affiliates.');
+});

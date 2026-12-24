@@ -13,7 +13,8 @@
     "oracle": "oracle/run.sh",
     "test:desktop": "node oracle/verify-write.mjs",
     "check": "pnpm run test && run-p typecheck build e2e",
-    "e2e": "playwright test"
+    "e2e": "playwright test",
+    "deploy": "scripts/deploy.sh"
   },
   "dependencies": {
     "@bufbuild/protobuf": "^2.17.0",

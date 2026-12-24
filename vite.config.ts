@@ -43,7 +43,11 @@ export default defineConfig(({ mode }) => ({
       },
       // the glob already takes them
       includeManifestIcons: false,
-      workbox: { globPatterns: ['**/*.{js,css,html,svg,png}'] },
+      workbox: {
+        globPatterns: ['**/*.{js,css,html,svg,png}'],
+        // a file of its own, not a page of the app
+        navigateFallbackDenylist: [/\/licencias\.txt$/],
+      },
     }),
   ],
   test: { include: ['src/**/*.test.{ts,tsx}'], setupFiles: ['src/testing/setup.ts'] },
