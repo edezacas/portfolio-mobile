@@ -11,6 +11,7 @@ import { encryptPortfolio, fakeDropbox, fixture, PASSWORD } from './testing/fake
 
 const BASIC = '/Personal/fondos.portfolio';
 const MULTI = '/Otros/ibkr.portfolio';
+const PLAIN = '/Personal/plano.portfolio';
 // each total with its own prices and rates; the one of multi.portfolio is that of multi.json for TODAY
 const BASIC_TOTAL = '5.010,00 €';
 const MULTI_TOTAL = '27.862,37 €';
@@ -313,6 +314,67 @@ describe('passwords', () => {
   });
 });
 
+describe('a file without password', () => {
+  // after the movements of the fixture, which holds the same as BASIC_TOTAL says
+  beforeEach(() => void vi.setSystemTime(new Date(2026, 1, 10, 12)));
+  const plain = () => fixture('basic-plain.portfolio');
+
+  it('opens without asking for one', async () => {
+    fakeDropbox({ [PLAIN]: plain() });
+    chosen(PLAIN);
+    open();
+
+    expect(await total()).toBe(BASIC_TOTAL);
+    expect(screen.queryByLabelText('Contraseña')).toBeNull();
+  });
+
+  it('does not take the password of another file, which would then open a third one', async () => {
+    const fake = fakeDropbox({ [BASIC]: fondos, [PLAIN]: plain(), [MULTI]: fixture('multi.portfolio') });
+    const late = gate();
+    fake.intercept = (call) => (call.path === PLAIN ? late.held : undefined);
+    chosen(BASIC, PLAIN);
+    open();
+    await unlock(PASSWORD);
+    await total();
+    // arrives once the password is known
+    await late.release();
+    await tab('plano');
+    expect(await total()).toBe(BASIC_TOTAL);
+
+    // the encrypted one is left out, and another with the same password chosen
+    await menu('Cambiar ficheros');
+    await click('Personal');
+    await user.click(await screen.findByRole('checkbox', { name: /fondos/ }));
+    await click('Atrás');
+    await click('Otros');
+    await user.click(await screen.findByRole('checkbox', { name: /ibkr/ }));
+    await click('Usar 2 ficheros');
+    await tab('ibkr');
+
+    await passwordField();
+  });
+
+  it('forgets the password of a file that no longer has one', async () => {
+    const fake = fakeDropbox({ [BASIC]: fondos, [MULTI]: fixture('multi.portfolio') });
+    chosen(BASIC);
+    open();
+    await unlock(PASSWORD);
+    await total();
+    fake.files[BASIC] = plain();
+    await menu('Actualizar');
+    await waitFor(() => expect(fake.downloads(BASIC)).toHaveLength(2));
+    await waitFor(() => expect(screen.queryByText('Actualizando…')).toBeNull());
+
+    await menu('Cambiar ficheros');
+    await click('Otros');
+    await user.click(await screen.findByRole('checkbox', { name: /ibkr/ }));
+    await click('Usar 2 ficheros');
+    await tab('ibkr');
+
+    await passwordField();
+  });
+});
+
 describe('holdings', () => {
   it('opens a file written by the desktop', async () => {
     vi.setSystemTime(new Date(2026, 1, 10, 12));
@@ -392,10 +454,13 @@ describe('holdings', () => {
 });
 
 describe('a file that fails', () => {
+  const XML_MESSAGE =
+    'Este fichero está en formato XML. En el escritorio guárdalo como binario, con o sin contraseña (menú Archivo > Guardar como).';
   const cases: [string, () => Promise<Uint8Array | undefined>, string, boolean][] = [
-    ['XML encryption', async () => fixture('xml-encrypted.portfolio'), 'Este fichero está cifrado en formato XML. En el escritorio guárdalo como binario con AES-256 (menú Archivo > Guardar como).', true],
+    ['XML encryption', async () => fixture('xml-encrypted.portfolio'), XML_MESSAGE, true],
+    ['XML without password', async () => fixture('xml-plain.portfolio'), XML_MESSAGE, false],
     ['a newer desktop', () => encryptPortfolio(emptyClient(), PASSWORD, 71), 'Este fichero lo ha guardado una versión más nueva del escritorio. Hay que actualizar Portfolio móvil.', true],
-    ['not a portfolio', async () => new TextEncoder().encode('<client/>'), 'No es un fichero de Portfolio Performance.', false],
+    ['not a portfolio', async () => new TextEncoder().encode('hola'), 'No es un fichero de Portfolio Performance.', false],
     ['not found', async () => undefined, 'No se encuentra el fichero en Dropbox.', false],
   ];
 

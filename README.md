@@ -8,7 +8,8 @@ de Dropbox. No tiene servidor: todo ocurre en el navegador.
 
 Hace:
 
-- Abre los ficheros `.portfolio` que elijas en tu Dropbox, cada uno con su contraseña.
+- Abre los ficheros `.portfolio` binarios que elijas en tu Dropbox, con contraseña (cada uno la suya) o sin ella,
+  y los guarda en el mismo formato en el que estaban.
 - **Cartera**: posiciones, saldos de las cuentas y total.
 - **Rendimiento**: rentabilidad y ganancia por periodo.
 - **Comparar**: la cartera frente a otros valores del fichero.
@@ -107,14 +108,16 @@ npm run oracle -- dump <fichero> <contraseña>
 - **Se guarda en el fichero real, añadiendo al final y comprobando la revisión**: lo que ya había no se reescribe,
   y si Dropbox tiene una versión más nueva se recarga y se vuelve a añadir en lugar de pisarla.
 - **Precios del fichero**: las cifras coinciden con las que muestra el escritorio.
+- **También ficheros sin contraseña**: se abren y se guardan sin cifrar, como estaban. A cambio, los puede leer
+  cualquiera que llegue a ellos en tu Dropbox.
 - **Contraseñas solo en memoria**: no quedan en el móvil; se piden otra vez al abrir.
 - **Las fórmulas del escritorio como referencia, comprobadas con su propio núcleo**: así las dos aplicaciones
   dan los mismos números.
 
 ## Límites
 
-- Solo ficheros binarios cifrados. Los cifrados en XML hay que guardarlos como binario con AES-256 en el
-  escritorio.
+- Solo ficheros binarios, con o sin contraseña. Los XML, cifrados o no, hay que guardarlos como binario en el
+  escritorio (menú Archivo > Guardar como).
 - Los valores nuevos se crean en el escritorio.
 - Los tipos de cambio son siempre los del BCE, aunque el escritorio también puede usar tipos guardados como
   valores en el fichero.

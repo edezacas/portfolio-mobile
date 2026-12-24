@@ -1,9 +1,9 @@
 import { readFileSync } from 'node:fs';
-import { create } from '@bufbuild/protobuf';
+import { create, toBinary } from '@bufbuild/protobuf';
 import { timestampFromDate } from '@bufbuild/protobuf/wkt';
 import { unzipSync, zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
-import { PTransaction_Type, PTransactionSchema, PTransactionUnit_Type } from './client_pb';
+import { PClientSchema, PTransaction_Type, PTransactionSchema, PTransactionUnit_Type } from './client_pb';
 import { appendTransaction, openPortfolioFile, PortfolioFileError } from './portfolioFile';
 
 const PASSWORD = 'contraseña-ñ1';
@@ -90,14 +90,11 @@ const purchase = (uuid: string) =>
     otherUpdatedAt: at('2026-02-03T09:16:00'),
   });
 
-describe.each([
-  ['basic-aes128.portfolio', false, 128, 0],
-  ['basic-aes256.portfolio', true, 256, 1],
-] as const)('%s', (name, aes256, keyBits, keyByte) => {
-  it('opens with the non-ASCII password and exposes what the desktop saved', async () => {
-    const file = await openPortfolioFile(fixture(name), PASSWORD);
+it.each(['basic-aes128.portfolio', 'basic-aes256.portfolio', 'basic-plain.portfolio'])(
+  'opens %s and exposes what the desktop saved',
+  async (name) => {
+    const { client } = await openPortfolioFile(fixture(name), PASSWORD);
 
-    const { client } = file;
     expect(client.baseCurrency).toBe('EUR');
     expect(client.securities).toMatchObject([
       {
@@ -124,15 +121,20 @@ describe.each([
       date: at('2026-01-05T10:30:00'),
       units: [{ type: PTransactionUnit_Type.FEE, amount: 500n, currencyCode: 'EUR' }],
     });
-  });
+  },
+);
 
+describe.each([
+  ['basic-aes128.portfolio', false, 128, 0],
+  ['basic-aes256.portfolio', true, 256, 1],
+] as const)('%s', (name, aes256, keyBits, keyByte) => {
   it('keeps a non-extractable key and not the password', async () => {
     const file = await openPortfolioFile(fixture(name), PASSWORD);
 
     expect(file.aes256).toBe(aes256);
-    expect(file.key.extractable).toBe(false);
-    expect([...file.key.usages].sort()).toEqual(['decrypt', 'encrypt']);
-    expect(file.key.algorithm).toMatchObject({ name: 'AES-CBC', length: keyBits });
+    expect(file.key!.extractable).toBe(false);
+    expect([...file.key!.usages].sort()).toEqual(['decrypt', 'encrypt']);
+    expect(file.key!.algorithm).toMatchObject({ name: 'AES-CBC', length: keyBits });
     expect(Object.values(file)).not.toContain(PASSWORD);
   });
 
@@ -181,6 +183,87 @@ describe.each([
   });
 });
 
+describe('a file without password', () => {
+  const plain = () => fixture('basic-plain.portfolio');
+  /** what follows the magic of the entry the desktop writes */
+  const unzip = (bytes: Uint8Array) => {
+    const entries = unzipSync(bytes);
+    const data = entries['data.portfolio'];
+    return {
+      start: [...bytes.subarray(0, 4)],
+      entries: Object.keys(entries),
+      magic: new TextDecoder().decode(data.subarray(0, 6)),
+      protobuf: data.slice(6),
+    };
+  };
+  const binary = (version: number) =>
+    zipSync({
+      'data.portfolio': new Uint8Array([...text('PPPBV1'), ...toBinary(PClientSchema, create(PClientSchema, { version }))]),
+    });
+
+  it('opens without one and has no key', async () => {
+    const file = await openPortfolioFile(plain());
+
+    expect(file.key).toBeUndefined();
+    expect(file.client.transactions).toHaveLength(2);
+  });
+
+  it('is saved again without password, appending without altering what was there', async () => {
+    const original = await openPortfolioFile(plain());
+
+    const first = await appendTransaction(original, purchase('new-1'));
+    const second = await appendTransaction(first.file, purchase('new-2'));
+
+    const saved = [unzip(first.bytes), unzip(second.bytes)];
+    for (const container of saved) {
+      expect(container).toMatchObject({ start: [0x50, 0x4b, 3, 4], entries: ['data.portfolio'], magic: 'PPPBV1' });
+    }
+    const before = unzip(plain()).protobuf;
+    expect(saved[0].protobuf.slice(0, before.length)).toEqual(before);
+    expect(saved[1].protobuf.slice(0, saved[0].protobuf.length)).toEqual(saved[0].protobuf);
+
+    const reopened = await openPortfolioFile(second.bytes);
+    expect(reopened.key).toBeUndefined();
+    expect(reopened.client.transactions).toEqual([...original.client.transactions, purchase('new-1'), purchase('new-2')]);
+    expect(second.file.client).toEqual(reopened.client);
+  });
+
+  it('rejects versions newer than the desktop app supports', async () => {
+    expect((await openPortfolioFile(binary(70))).version).toBe(70);
+    expect(await reasonOf(binary(71))).toBe('newer-version');
+  });
+
+  it('rejects a newer version also inside an encrypted file', async () => {
+    const data = unzipSync(binary(71))['data.portfolio'];
+
+    expect(await reasonOf(await encrypt(plaintext(2, 70, zipSync({ data }))))).toBe('newer-version');
+  });
+
+  it.each([
+    ['the desktop XML in a zip', fixture('xml-plain.portfolio')],
+    ['plain XML', text('<client><version>70</version></client>')],
+    ['XML after a byte order mark', text('\ufeff<?xml version="1.0"?><client/>')],
+    ['XML after blanks', text(' \r\n\t<client/>')],
+    ['a zip with XML after a byte order mark', zipSync({ 'data.xml': text('\ufeff <client/>') })],
+  ])('rejects %s as an unsupported format', async (_, bytes) => {
+    expect(await reasonOf(bytes)).toBe('unsupported-format');
+  });
+
+  const magic = text('PPPBV1');
+  it.each([
+    ['an empty file', new Uint8Array()],
+    ['some text', text('hola <client>')],
+    ['protobuf outside a zip', magic],
+    ['an empty zip', zipSync({})],
+    ['a broken zip', new Uint8Array([0x50, 0x4b, 3, 4, 1, 2, 3])],
+    ['a zip with something else', zipSync({ 'data.portfolio': text('hola') })],
+    ['a zip whose entry the desktop would not read as binary', zipSync({ data: magic })],
+    ['a damaged protobuf', zipSync({ 'data.portfolio': new Uint8Array([...magic, 0xff, 0xff]) })],
+  ])('rejects %s as not a portfolio', async (_, bytes) => {
+    expect(await reasonOf(bytes)).toBe('not-portfolio');
+  });
+});
+
 describe('errors', () => {
   const zip = zipSync({ data: text('PPPBV1') });
 
@@ -222,13 +305,5 @@ describe('errors', () => {
     const other = zipSync({ data: text('<client></client>') });
 
     expect(await reasonOf(await encrypt(plaintext(2, 70, other)))).toBe('not-portfolio');
-  });
-
-  it.each([
-    ['plain XML', text('<client><version>70</version></client>')],
-    ['a bare zip', zipSync({ 'data.xml': text('<client/>') })],
-    ['an empty file', new Uint8Array()],
-  ])('rejects %s as not a portfolio', async (_, bytes) => {
-    expect(await reasonOf(bytes)).toBe('not-portfolio');
   });
 });

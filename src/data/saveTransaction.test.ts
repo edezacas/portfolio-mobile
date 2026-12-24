@@ -191,6 +191,16 @@ describe('saveTransaction', () => {
     expect(uploads).toEqual([]);
   });
 
+  it('saves a file without password as such', async () => {
+    write(new Uint8Array(readFileSync('test/fixtures/basic-plain.portfolio')));
+
+    await save(purchase('mobile-1'), '');
+
+    // the zip of the desktop, not its encrypted container
+    expect([...remote.bytes.subarray(0, 4)]).toEqual([0x50, 0x4b, 3, 4]);
+    expect(await uuids(remote.bytes)).toEqual([...before, 'mobile-1']);
+  });
+
   it('uploads nothing when the file cannot be opened', async () => {
     await expect(save(purchase('mobile-1'), 'otra')).rejects.toMatchObject({ reason: 'wrong-password' });
 

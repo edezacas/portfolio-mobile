@@ -6,7 +6,7 @@ import { createConverter, requiredCurrencies, type Converter } from './domain/ra
 import { DropboxError, type Dropbox } from './dropbox/files';
 import type { PClient } from './format/client_pb';
 import type { Draft } from './screens/AddMovement';
-import { openPortfolioFile, PortfolioFileError, type PortfolioFile } from './format/portfolioFile';
+import { isEncrypted, openPortfolioFile, PortfolioFileError, type PortfolioFile } from './format/portfolioFile';
 import { todayDay } from './ui/formatters';
 
 export interface FileState {
@@ -56,7 +56,7 @@ interface Slot {
 const FILE_ERRORS: Record<PortfolioFileError['reason'], string> = {
   'wrong-password': 'Contraseña incorrecta',
   'unsupported-format':
-    'Este fichero está cifrado en formato XML. En el escritorio guárdalo como binario con AES-256 (menú Archivo > Guardar como).',
+    'Este fichero está en formato XML. En el escritorio guárdalo como binario, con o sin contraseña (menú Archivo > Guardar como).',
   'newer-version':
     'Este fichero lo ha guardado una versión más nueva del escritorio. Hay que actualizar Portfolio móvil.',
   'not-portfolio': 'No es un fichero de Portfolio Performance.',
@@ -126,11 +126,15 @@ export function usePortfolioFiles({
 
   /** Without a typed password, tries the ones already known and asks only if none opens the file. */
   async function decrypt(path: string, slot: Slot, latest: () => boolean, typed?: string) {
+    // a file without password must neither take one nor make one known
+    const encrypted = isEncrypted(slot.bytes!);
+    if (!encrypted) slot.password = undefined;
     const tried = new Set<string>();
     for (;;) {
       // read again on every round: another file may have been unlocked meanwhile
       const known = [slot.password, ...[...slots.current.values()].map((other) => other.password), ''];
-      const password = (typed === undefined ? known : [typed]).find(
+      const candidates = !encrypted ? [''] : typed === undefined ? known : [typed];
+      const password = candidates.find(
         (candidate): candidate is string => candidate !== undefined && !tried.has(candidate),
       );
       if (password === undefined) break;
@@ -149,7 +153,7 @@ export function usePortfolioFiles({
       if (reason === 'wrong-password') continue;
       slot.locked = false;
       // any other complaint about the content comes after the password has opened it
-      if (file || reason === 'unsupported-format' || reason === 'newer-version') {
+      if (encrypted && (file || reason === 'unsupported-format' || reason === 'newer-version')) {
         slot.password = password;
         unlockOthers();
       }
@@ -229,7 +233,7 @@ export function usePortfolioFiles({
         path,
         ...data,
         dropbox,
-        password: () => slots.current.get(path)!.password!,
+        password: () => slots.current.get(path)!.password ?? '',
         reload: () => void load(path),
         replace(file) {
           const slot = slots.current.get(path);

@@ -15,14 +15,11 @@ const { openPortfolioFile, appendTransaction } = await load('src/format/portfoli
 const { buildTransaction, parseDecimal, validateTrade } = await load('src/domain/trade.ts');
 
 const PASSWORD = 'contraseña-ñ1';
-const fixture = join(root, 'test/fixtures/multi.portfolio');
 const epochDay = (date) => Date.parse(`${date}T00:00Z`) / 86_400_000;
-
-let file = await openPortfolioFile(new Uint8Array(await readFile(fixture)), PASSWORD);
 const byName = (list, name) => list.find((item) => item.name === name);
+const optional = (text) => (text === undefined ? undefined : parseDecimal(text));
 
-let bytes;
-const movements = [
+await verify('multi.portfolio', 'Broker A', 'Cuenta EUR', [
   {
     type: 'buy',
     security: 'Alpha SE',
@@ -66,38 +63,56 @@ const movements = [
       ],
     },
   },
-];
+]);
 
-const portfolio = byName(file.client.portfolios, 'Broker A');
-const account = byName(file.client.accounts, 'Cuenta EUR');
-const optional = (text) => (text === undefined ? undefined : parseDecimal(text));
+await verify('basic-plain.portfolio', 'Broker', 'Cash', [
+  {
+    type: 'buy',
+    security: 'ACME',
+    date: '2026-01-07',
+    shares: '2',
+    price: '100',
+    fees: '1',
+    expected: { type: 'BUY', amount: 20100, shares: 200_000_000, units: [['FEE', 100]] },
+  },
+]);
 
-for (const movement of movements) {
-  const input = {
-    type: movement.type,
-    portfolio,
-    account,
-    security: byName(file.client.securities, movement.security),
-    day: epochDay(movement.date),
-    shares: parseDecimal(movement.shares),
-    price: parseDecimal(movement.price),
-    fees: optional(movement.fees),
-    taxes: optional(movement.taxes),
-    exchangeRate: optional(movement.exchangeRate),
-  };
-  deepStrictEqual(validateTrade(input, input.day), []);
-  movement.transaction = buildTransaction(input, new Date());
-  ({ file, bytes } = await appendTransaction(file, movement.transaction));
-}
+/** Appends the movements to the fixture and compares what the desktop reads before and after. */
+async function verify(name, portfolioName, accountName, movements) {
+  const fixture = join(root, 'test/fixtures', name);
+  let file = await openPortfolioFile(new Uint8Array(await readFile(fixture)), PASSWORD);
+  const portfolio = byName(file.client.portfolios, portfolioName);
+  const account = byName(file.client.accounts, accountName);
 
-const directory = await mkdtemp(join(tmpdir(), 'verify-write-'));
-try {
-  const written = join(directory, 'written.portfolio');
-  await writeFile(written, bytes);
-  const [before, after] = await Promise.all([dump(fixture), dump(written)]);
-  check(before, after);
-} finally {
-  await rm(directory, { recursive: true, force: true });
+  let bytes;
+  for (const movement of movements) {
+    const input = {
+      type: movement.type,
+      portfolio,
+      account,
+      security: byName(file.client.securities, movement.security),
+      day: epochDay(movement.date),
+      shares: parseDecimal(movement.shares),
+      price: parseDecimal(movement.price),
+      fees: optional(movement.fees),
+      taxes: optional(movement.taxes),
+      exchangeRate: optional(movement.exchangeRate),
+    };
+    deepStrictEqual(validateTrade(input, input.day), []);
+    movement.transaction = buildTransaction(input, new Date());
+    ({ file, bytes } = await appendTransaction(file, movement.transaction));
+  }
+
+  const directory = await mkdtemp(join(tmpdir(), 'verify-write-'));
+  try {
+    const written = join(directory, 'written.portfolio');
+    await writeFile(written, bytes);
+    const [before, after] = await Promise.all([dump(fixture), dump(written)]);
+    console.log(name);
+    check(before, after, { portfolio, account, movements });
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
 }
 
 async function dump(path) {
@@ -107,7 +122,7 @@ async function dump(path) {
   return JSON.parse(stdout);
 }
 
-function check(before, after) {
+function check(before, after, { portfolio, account, movements }) {
   const added = new Set(movements.flatMap(({ transaction }) => [transaction.uuid, transaction.otherUuid]));
   const withoutAdded = (owners) =>
     owners.map((owner) => ({ ...owner, transactions: owner.transactions.filter((t) => !added.has(t.uuid)) }));

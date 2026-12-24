@@ -179,6 +179,37 @@ describe('adding a movement', () => {
     expect(fake.downloads(FILE)).toHaveLength(downloads);
   });
 
+  it('saves in a file without password next to an encrypted one, asking for one password only', async () => {
+    const plain = '/Otros/plano.portfolio';
+    const fake = fakeDropbox({ ...multi(), [plain]: fixture('basic-plain.portfolio') });
+    storeConnection(FILE, plain);
+    vi.setSystemTime(new Date(2026, 1, 10, 12));
+    render(
+      <StrictMode>
+        <App />
+      </StrictMode>,
+    );
+    await unlock();
+    await user.click(await screen.findByRole('tab', { name: 'plano' }));
+    await click('Añadir');
+    await screen.findByRole('button', { name: 'Revisar' }, WAIT);
+    expect(screen.queryByLabelText('Contraseña')).toBeNull();
+
+    await pick('ACME');
+    await type('Participaciones', '2');
+    await type('Precio (EUR)', '100');
+    await click('Revisar');
+    await click('Guardar');
+    await saved();
+
+    // still the zip of the desktop, not its encrypted container
+    expect([...fake.files[plain]!.subarray(0, 4)]).toEqual([0x50, 0x4b, 3, 4]);
+    const { transactions } = (await openPortfolioFile(fake.files[plain]!)).client;
+    expect(transactions).toHaveLength(3);
+    expect(transactions[2]).toMatchObject({ type: Type.PURCHASE, amount: 20_000n, shares: 200_000_000n });
+    expect(fake.uploads().map((call) => call.path)).toEqual([plain]);
+  });
+
   it('saves a sale, saying how many shares there are and warning when selling more', async () => {
     const fake = await openForm();
     await user.click(field('Venta'));

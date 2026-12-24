@@ -53,6 +53,8 @@ public class Oracle
         save(client, new File(directory, "basic-aes128.portfolio"), SaveFlag.BINARY, SaveFlag.AES128);
         save(client, new File(directory, "basic-aes256.portfolio"), SaveFlag.BINARY, SaveFlag.AES256);
         save(client, new File(directory, "xml-encrypted.portfolio"), SaveFlag.XML, SaveFlag.AES256);
+        savePlain(client, new File(directory, "basic-plain.portfolio"), SaveFlag.BINARY);
+        savePlain(client, new File(directory, "xml-plain.portfolio"), SaveFlag.XML);
         write(directory, "basic.json", dump(new File(directory, "basic-aes128.portfolio"), PASSWORD));
 
         Map<String, List<Object>> rates = new LinkedHashMap<>();
@@ -474,6 +476,11 @@ public class Oracle
     private static void save(Client client, File file, SaveFlag format, SaveFlag keyLength) throws Exception
     {
         ClientFactory.saveAs(client, file, PASSWORD.toCharArray(), EnumSet.of(format, SaveFlag.ENCRYPTED, keyLength));
+    }
+
+    private static void savePlain(Client client, File file, SaveFlag format) throws Exception
+    {
+        ClientFactory.saveAs(client, file, null, EnumSet.of(format, SaveFlag.COMPRESSED));
     }
 
     private static String dump(File file, String password) throws Exception
