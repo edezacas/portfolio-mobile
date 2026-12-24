@@ -2,29 +2,34 @@ import type { EcbRates } from '../domain/rates';
 
 const DATA_URL = 'https://data-api.ecb.europa.eu/service/data/EXR';
 const DAY_MS = 86_400_000;
-/** Enough to cover weekends and holidays, so that the start day has a previous rate. */
-const DAYS_BEFORE = 10;
-/** The service can leave a request unanswered for minutes. */
-const TIMEOUT_MS = 30_000;
+/** The service can leave a request unanswered for minutes, and when slow takes long to send a whole history. */
+const TIMEOUT_MS = 60_000;
 
 /**
- * Daily reference rates from `startDay` (epoch day) on, as published by the ECB; of a currency that has none since
- * then, because it was discontinued before, the last one. Those the ECB does not have are left out.
+ * The API starts earlier than the data of the desktop for these currencies, which takes its own first rate for every
+ * earlier day.
  */
-export async function fetchEcbRates(currencies: string[], startDay: number): Promise<EcbRates> {
+const FIRST_DAYS: Record<string, string> = {
+  BRL: '2008-01-02',
+  CNY: '2005-04-01',
+  HRK: '2005-04-01',
+  IDR: '2005-04-01',
+  ILS: '2011-01-03',
+  INR: '2009-01-02',
+  MXN: '2008-01-02',
+  MYR: '2005-04-01',
+  PHP: '2005-04-01',
+  RON: '2005-07-01',
+  RUB: '2005-04-01',
+  THB: '2005-04-01',
+  TRY: '2005-01-03',
+};
+
+/** All the daily reference rates that the desktop has of `currencies`. Those the ECB does not have are left out. */
+export async function fetchEcbRates(currencies: string[]): Promise<EcbRates> {
   if (currencies.length === 0) return {};
 
-  const start = new Date((startDay - DAYS_BEFORE) * DAY_MS).toISOString().slice(0, 10);
-  const rates = await series(currencies, `startPeriod=${start}`);
-  const missing = currencies.filter((currency) => !rates[currency]);
-  if (missing.length) Object.assign(rates, await series(missing, `endPeriod=${start}&lastNObservations=1`));
-  for (const entries of Object.values(rates)) entries.sort((a, b) => a.day - b.day);
-  return rates;
-}
-
-async function series(currencies: string[], period: string): Promise<EcbRates> {
-  const csv = await download(`${DATA_URL}/D.${currencies.join('+')}.EUR.SP00.A?${period}&format=csvdata&detail=dataonly`);
-
+  const csv = await download(`${DATA_URL}/D.${currencies.join('+')}.EUR.SP00.A?format=csvdata&detail=dataonly`);
   const [header = [], ...rows] = csv
     .split(/\r?\n/)
     .filter(Boolean)
@@ -35,10 +40,13 @@ async function series(currencies: string[], period: string): Promise<EcbRates> {
 
   const rates: EcbRates = {};
   for (const row of rows) {
+    const currency = row[currencyColumn!]!;
+    const date = row[dayColumn!]!;
     const rate = row[valueColumn!];
-    if (!rate || rate === 'NaN') continue;
-    (rates[row[currencyColumn!]!] ??= []).push({ day: Date.parse(row[dayColumn!]!) / DAY_MS, rate });
+    if (!rate || rate === 'NaN' || date < (FIRST_DAYS[currency] ?? '')) continue;
+    (rates[currency] ??= []).push({ day: Date.parse(date) / DAY_MS, rate });
   }
+  for (const entries of Object.values(rates)) entries.sort((a, b) => a.day - b.day);
   return rates;
 }
 

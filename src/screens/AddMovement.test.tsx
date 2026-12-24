@@ -662,20 +662,21 @@ describe('adding a movement', () => {
     expect(asked()).toBe(before);
   });
 
-  it('asks for older rates for a movement before the first one, and shows it even without them', async () => {
+  it('needs no new rates for a movement before the first one', async () => {
     const fake = await openForm();
     await pick('Alpha SE');
     date('2024-03-05');
     await type('Participaciones', '10');
     await click('Revisar');
+    const asked = () => fake.calls.filter((call) => call.url.includes('ecb.europa.eu')).length;
+    const before = asked();
     fake.intercept = (call) => (call.url.includes('ecb') ? offline() : undefined);
     await click('Guardar');
     await saved();
-    // ten days before the new first day
-    expect(fake.calls.some((call) => call.url.includes('startPeriod=2024-02-24'))).toBe(true);
     expect(await holdingsOfBrokerA()).toContain('18,34567891');
+    expect(asked()).toBe(before);
     expect(screen.queryByRole('alert')).toBeNull();
-    screen.getByText(/No se han podido actualizar los tipos de cambio/);
+    expect(screen.queryByText(/No se han podido actualizar los tipos de cambio/)).toBeNull();
   });
 
   it('takes the rates stored in the version just saved', async () => {
@@ -723,5 +724,93 @@ describe('adding a movement', () => {
     await click('Desconectar Dropbox');
     await button('Conectar con Dropbox');
     await waitFor(() => expect(localStorage.length).toBe(0));
+  });
+});
+
+describe('a movement dated before the rest of the file', () => {
+  /** A EUR account to buy from, with a deposit on `first`, and a security in `currency`. */
+  const file = (currency: string, first?: string) =>
+    encryptPortfolio(
+      create(PClientSchema, {
+        baseCurrency: 'EUR',
+        accounts: [{ uuid: 'cash', name: 'Caja', currencyCode: 'EUR' }],
+        portfolios: [{ uuid: 'depot', name: 'Depósito', referenceAccount: 'cash' }],
+        securities: [{ uuid: 'acme', name: 'Acme', currencyCode: currency }],
+        transactions: first
+          ? [
+              {
+                type: Type.DEPOSIT,
+                account: 'cash',
+                currencyCode: 'EUR',
+                amount: 10_000_000n,
+                date: timestampFromDate(new Date(`${first}T00:00Z`)),
+              },
+            ]
+          : [],
+      }),
+      PASSWORD,
+    );
+
+  const answer = (currency: string, series: [string, string][]) => (call: Call) =>
+    call.url.includes('ecb.europa.eu')
+      ? new Response(
+          ['CURRENCY,TIME_PERIOD,OBS_VALUE', ...series.map(([day, rate]) => `${currency},${day},${rate}`)]
+            .filter((line) => {
+              const start = new URL(call.url).searchParams.get('startPeriod');
+              return !start || line.startsWith('CURRENCY') || line.split(',')[1]! >= start;
+            })
+            .join('\n'),
+        )
+      : undefined;
+
+  it.each<[string, string, string | undefined, string, [string, string][], string, bigint]>([
+    [
+      'a file that starts later',
+      'USD',
+      '2025-12-01',
+      '2025-01-15',
+      [['2025-01-15', '1.03'], ['2025-11-21', '1.152'], ['2025-12-23', '1.17']],
+      '0,9708737864',
+      970_874n,
+    ],
+    [
+      'a file without movements',
+      'USD',
+      undefined,
+      '2025-06-16',
+      [['2025-06-16', '1.1574'], ['2025-12-15', '1.1753'], ['2025-12-23', '1.17']],
+      '0,8640055296',
+      864_006n,
+    ],
+    [
+      'a file that starts while the currency was not published',
+      'ISK',
+      '2012-03-01',
+      '2012-06-01',
+      [['2008-12-09', '290'], ['2018-02-01', '125.01'], ['2025-12-23', '147']],
+      '0,0034482759',
+      3448n,
+    ],
+  ])('takes the rate the desktop has for %s', async (_, currency, first, day, series, rate, amount) => {
+    const fake = fakeDropbox({ [FILE]: await file(currency, first) });
+    fake.intercept = answer(currency, series);
+    storeConnection(FILE);
+    render(
+      <StrictMode>
+        <App />
+      </StrictMode>,
+    );
+    await unlock();
+    await click('Añadir');
+    await click('Acme');
+    date(day);
+    expect(value(`1 ${currency} = ? EUR`)).toBe(rate);
+    await type('Participaciones', '100');
+    await type(`Precio (${currency})`, '100');
+    await click('Revisar');
+    await click('Guardar');
+    await saved();
+    const purchase = (await contents(fake.files[FILE]!)).transactions.find((t) => t.type === Type.PURCHASE)!;
+    expect(purchase.amount).toBe(amount);
   });
 });

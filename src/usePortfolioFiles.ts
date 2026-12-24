@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { fetchEcbRates } from './data/ecb';
 import { loadRates, storeRates, type Rates } from './data/storedRates';
-import { firstTransactionDay } from './domain/performance';
 import type { Period } from './domain/period';
 import {
   createConverter,
@@ -15,7 +14,6 @@ import { DropboxError, type Dropbox } from './dropbox/files';
 import type { PClient } from './format/client_pb';
 import type { Draft } from './screens/AddMovement';
 import { isEncrypted, openPortfolioFile, PortfolioFileError, type PortfolioFile } from './format/portfolioFile';
-import { todayDay } from './ui/formatters';
 
 export interface FileState {
   loading: boolean;
@@ -117,12 +115,12 @@ export function usePortfolioFiles({
     const slot = slots.current.get(path)!;
     const { client } = file;
     const { currencies, essential } = ecbRequest(client);
-    const from = firstTransactionDay(client) ?? todayDay();
     const old = reuse ? slot.rates : loadRates(path);
     /** Always from this content, whose own exchange rates may have changed. Fails if it cannot be valued. */
     const convert = (ecb: EcbRates) => {
       const converter = createConverter(ecb, client.baseCurrency, client.securities);
-      for (const currency of requiredCurrencies(client).needed) converter.rate(from, currency);
+      // whether there is a rate does not depend on the day
+      for (const currency of requiredCurrencies(client).needed) converter.rate(0, currency);
       return converter;
     };
     let fallback: Converter | undefined;
@@ -133,10 +131,7 @@ export function usePortfolioFiles({
     }
     // a file that needs no ECB rate has nothing to update
     const covered =
-      !!fallback &&
-      currencies.length > 0 &&
-      from >= old!.from &&
-      currencies.every((currency) => old!.asked.includes(currency));
+      !!fallback && currencies.length > 0 && currencies.every((currency) => old!.asked.includes(currency));
     const done = (converter: Converter, ratesUntil?: number, loading = false) =>
       patch(path, { loading, data: { client, converter, ratesUntil } });
     const showOld = (loading?: boolean) =>
@@ -153,7 +148,7 @@ export function usePortfolioFiles({
     try {
       let ecb: EcbRates | undefined;
       try {
-        ecb = await fetchEcbRates(currencies, from);
+        ecb = await fetchEcbRates(currencies);
       } catch (error) {
         if (essential || covered) throw error;
       }
@@ -161,14 +156,14 @@ export function usePortfolioFiles({
       const converter = convert(ecb ?? {});
       slot.update = ecb ? 'done' : 'failed';
       if (ecb) {
-        slot.rates = { ecb, asked: currencies, from };
+        slot.rates = { ecb, asked: currencies };
         if (currencies.length) storeRates(path, slot.rates);
       }
       done(converter);
     } catch (error) {
       if (!latest()) return;
       slot.update = 'failed';
-      // after a save, older rates value the first days worse, but hiding what has just been saved is worse still
+      // after a save, rates that miss a currency value it worse, but hiding what has just been saved is worse still
       if (fallback && (covered || reuse)) showOld();
       else patch(path, { loading: false, error: message(error) });
     }

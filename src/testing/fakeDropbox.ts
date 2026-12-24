@@ -97,9 +97,17 @@ export function fakeDropbox(files: Record<string, Uint8Array>) {
     }
     if (url.startsWith('https://data-api.ecb.europa.eu/')) {
       const currencies = /\/D\.(.+)\.EUR\./.exec(url)![1]!.split('+');
+      // like the real one: the whole history, unless a period is asked for
+      const period = new URL(url).searchParams;
+      const start = period.get('startPeriod');
+      const end = period.get('endPeriod');
+      const lastN = Number(period.get('lastNObservations'));
       const rows = currencies.flatMap((currency) =>
         (rates[currency] ?? [])
-          .map(({ day, rate }) => `${currency},${new Date(day * 86_400_000).toISOString().slice(0, 10)},${rate}`),
+          .map(({ day, rate }) => ({ date: new Date(day * 86_400_000).toISOString().slice(0, 10), rate }))
+          .filter(({ date }) => (!start || date >= start) && (!end || date <= end))
+          .slice(-lastN)
+          .map(({ date, rate }) => `${currency},${date},${rate}`),
       );
       // like the real one: an unknown currency is left out, and with none known there is nothing to answer
       if (rows.length === 0) return new Response('No results found.', { status: 404 });

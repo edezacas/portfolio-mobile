@@ -425,7 +425,7 @@ describe('holdings', () => {
     expect(accounts).toEqual(['Cuenta EUR17.056,00 €', 'Cuenta USD3.822,86 US$3.522,07 €']);
   });
 
-  it('asks the ECB from the first transaction on, and only when a currency is needed', async () => {
+  it('asks the ECB for the whole history, and only when a currency is needed', async () => {
     const fake = fakeDropbox({ [BASIC]: fondos, [MULTI]: await encryptPortfolio(deposit(1000n, 'USD'), PASSWORD) });
     chosen(BASIC, MULTI);
     open();
@@ -435,9 +435,8 @@ describe('holdings', () => {
     await total();
 
     const asked = fake.calls.filter((call) => call.url.includes('ecb.europa.eu'));
-    // ten days before 2025-06-02
-    expect(new Set(asked.map((call) => call.url.replace(/&format.*/, '')))).toEqual(
-      new Set(['https://data-api.ecb.europa.eu/service/data/EXR/D.USD.EUR.SP00.A?startPeriod=2025-05-23']),
+    expect(new Set(asked.map((call) => call.url))).toEqual(
+      new Set(['https://data-api.ecb.europa.eu/service/data/EXR/D.USD.EUR.SP00.A?format=csvdata&detail=dataonly']),
     );
   });
 
@@ -728,15 +727,19 @@ describe('a slow or unavailable ECB', () => {
 
   type Series = Record<string, [string, string][]>;
   const isEcb = (call: Call) => call.url.includes('ecb.europa.eu');
-  /** The observations asked for: those from the start on, or else the last one of each currency. */
+  /** Like the real service: the whole history, unless a period is asked for. */
   const ecb = (series: Series) => (call: Call) => {
     if (!isEcb(call)) return undefined;
-    const [, currencies, parameter, start] = /\/D\.(.+)\.EUR\..*?(startPeriod|endPeriod)=([\d-]+)/.exec(call.url)!;
-    const rows = currencies!.split('+').flatMap((currency) =>
-      (series[currency] ?? [])
-        .filter(([day]) => (parameter === 'startPeriod' ? day >= start! : day < start!))
-        .map(([day, rate]) => `${currency},${day},${rate}`),
-    );
+    const url = new URL(call.url);
+    const start = url.searchParams.get('startPeriod');
+    const rows = /\/D\.(.+)\.EUR\./
+      .exec(url.pathname)![1]!
+      .split('+')
+      .flatMap((currency) =>
+        (series[currency] ?? [])
+          .filter(([day]) => !start || day >= start)
+          .map(([day, rate]) => `${currency},${day},${rate}`),
+      );
     return new Response(['CURRENCY,TIME_PERIOD,OBS_VALUE', ...rows].join('\n'));
   };
   const usd = (rate: string): Series => ({ USD: [['2025-06-02', rate], ['2025-12-23', rate]] });
@@ -781,14 +784,14 @@ describe('a slow or unavailable ECB', () => {
     return fake;
   }
 
-  it('gives up a first opening after 30 s and lets try again', async () => {
+  it('gives up a first opening after 60 s and lets try again', async () => {
     const fake = fakeDropbox({ [BASIC]: dollars });
     fake.intercept = hanging;
     chosen(BASIC);
     await reopen();
     await waitFor(() => expect(fake.calls.filter(isEcb)).toHaveLength(1));
 
-    await pass(29_000);
+    await pass(59_000);
     screen.getByText('Cargando…');
     expect(screen.queryByRole('alert')).toBeNull();
     await pass(1_000);
@@ -834,7 +837,7 @@ describe('a slow or unavailable ECB', () => {
     screen.getByText('Actualizando…');
     await waitFor(() => expect(fake.calls.filter(isEcb)).toHaveLength(2));
 
-    await pass(30_000);
+    await pass(60_000);
     await see(notice('23/12/2025'));
     expect(await total()).toBe(AT_125);
     expect(updating()).toBeNull();
@@ -886,49 +889,50 @@ describe('a slow or unavailable ECB', () => {
     expect(await total()).toBe(AT_125);
   });
 
-  it.each([
-    [
-      'miss a currency',
-      () => {
-        const client = deposit(10_000n, 'USD');
-        client.accounts.push({ ...client.accounts[0]!, uuid: 'pound', currencyCode: 'GBP' });
-        return client;
-      },
-    ],
-    [
-      'start later than the file',
-      () => {
-        const client = deposit(10_000n, 'USD');
-        client.transactions[0]!.date = timestampFromDate(new Date('2025-06-01T10:00Z'));
-        return client;
-      },
-    ],
-  ])('waits, and then fails, when the stored rates %s', async (_, changed) => {
+  it('waits, and then fails, when the stored rates miss a currency', async () => {
     const fake = await openedBefore();
-    fake.files[BASIC] = await encryptPortfolio(changed(), PASSWORD);
+    const client = deposit(10_000n, 'USD');
+    client.accounts.push({ ...client.accounts[0]!, uuid: 'pound', currencyCode: 'GBP' });
+    fake.files[BASIC] = await encryptPortfolio(client, PASSWORD);
     fake.intercept = hanging;
     await reopen();
     await waitFor(() => expect(fake.calls.filter(isEcb)).toHaveLength(2));
     screen.getByText('Cargando…');
     expect(screen.queryByTestId('total')).toBeNull();
 
-    await pass(30_000);
+    await pass(60_000);
     await see(BCE_ERROR);
     expect(screen.queryByTestId('total')).toBeNull();
     expect(screen.queryByText(/Se usan los del BCE/)).toBeNull();
+  });
+
+  it('shows at once, with the stored rates, a file that now starts earlier', async () => {
+    const fake = await openedBefore();
+    const client = deposit(10_000n, 'USD');
+    client.transactions[0]!.date = timestampFromDate(new Date('2012-06-01T10:00Z'));
+    fake.files[BASIC] = await encryptPortfolio(client, PASSWORD);
+    fake.intercept = hanging;
+    await reopen();
+
+    expect(await total()).toBe(AT_125);
   });
 
   it('stores only the rates and what they cover', async () => {
     await openedBefore();
     expect(JSON.parse(localStorage.getItem(RATES_KEY)!)).toEqual({
       asked: ['USD'],
-      // 2025-06-02
-      from: 20241,
-      ecb: { USD: [{ day: 20241, rate: '1.25' }, { day: 20445, rate: '1.25' }] },
+      // 2025-06-02, and 2025-12-23 204 days later
+      ecb: { USD: '20241:1.25 204:1.25' },
     });
   });
 
-  it.each(['{', 'null', '{"asked":["USD"],"from":20241,"ecb":{"USD":[{"day":20241,"rate":"x"}]}}'])(
+  it.each([
+    '{',
+    'null',
+    '{"asked":["USD"],"ecb":{"USD":"20241:x"}}',
+    // the previous format
+    '{"asked":["USD"],"from":20241,"ecb":{"USD":[{"day":20241,"rate":"1.25"}]}}',
+  ])(
     'works as with no stored rates when they read %s',
     async (stored) => {
       const fake = fakeDropbox({ [BASIC]: dollars });
@@ -939,7 +943,7 @@ describe('a slow or unavailable ECB', () => {
       await waitFor(() => expect(fake.calls.filter(isEcb)).toHaveLength(1));
       expect(screen.queryByTestId('total')).toBeNull();
 
-      await pass(30_000);
+      await pass(60_000);
       await see(BCE_ERROR);
     },
   );
@@ -1010,8 +1014,7 @@ describe('a slow or unavailable ECB', () => {
     await late.release();
     await pass(300);
     expect(await total()).toBe(AT_2);
-    expect(localStorage.getItem(RATES_KEY)).toContain('"rate":"2"');
-    expect(localStorage.getItem(RATES_KEY)).not.toContain('"rate":"4"');
+    expect(JSON.parse(localStorage.getItem(RATES_KEY)!).ecb).toEqual({ USD: '20241:2 204:2' });
   });
 
   describe('with a movement being added', () => {
