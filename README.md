@@ -59,9 +59,13 @@ Se sirve como ficheros estáticos en `https://app.<subdominio>.workers.dev/`. La
 
 1. En la cuenta de Cloudflare, abre **Workers & Pages** y elige el subdominio `workers.dev`. No lo cambies después:
    Dropbox devuelve a esa dirección, y cada móvil guarda allí la conexión y los ficheros elegidos.
-2. Crea un token de API con la plantilla **Edit Cloudflare Workers**, limitado a esa cuenta.
-3. Escribe en `.env.local` el identificador de la cuenta (`CLOUDFLARE_ACCOUNT_ID`) y el token
-   (`CLOUDFLARE_API_TOKEN`). El token es secreto.
+2. Con esa cuenta abierta en el navegador, crea una sesión de Wrangler solo para este proyecto y pulsa **Allow**:
+
+   ```sh
+   pnpm dlx wrangler@4 auth create portfolio
+   ```
+
+3. Escribe en `.env.local` el identificador de la cuenta (`CLOUDFLARE_ACCOUNT_ID`).
 4. Añade la dirección, con la barra final, a las **Redirect URIs** de la aplicación de Dropbox.
 
 Para publicar, esa vez y las siguientes:
@@ -70,8 +74,8 @@ Para publicar, esa vez y las siguientes:
 pnpm run deploy   # con «run»: `pnpm deploy` es otra cosa
 ```
 
-Pasa las comprobaciones, construye y publica. Si faltan la cuenta o el token, no hace nada: usaría la sesión de
-Cloudflare abierta en el ordenador, que puede ser de otro proyecto.
+Pasa las comprobaciones, construye y publica. Indica siempre la cuenta y la sesión: así no publica en la que esté
+abierta por defecto en el ordenador, que puede ser de otro proyecto.
 
 ## Publicarla en otro alojamiento
 

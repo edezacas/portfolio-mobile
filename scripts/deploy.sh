@@ -7,12 +7,12 @@ setting() {
     sed -n "s/^$1=//p" .env.local 2>/dev/null | tail -n 1
 }
 
-# Without them wrangler would use the account signed in on this computer, where
-# another worker with the same name would be replaced.
+# The account and the session are named so that it never goes to the account signed in by
+# default on this computer, where another worker with the same name would be replaced.
+profile=portfolio
 account=$(setting CLOUDFLARE_ACCOUNT_ID)
-token=$(setting CLOUDFLARE_API_TOKEN)
-if ! printf '%s\n' "$account" | grep -Eqx '[0-9a-f]{32}' || [ -z "$token" ]; then
-    echo 'Faltan CLOUDFLARE_ACCOUNT_ID (32 caracteres) o CLOUDFLARE_API_TOKEN en .env.local.' >&2
+if ! printf '%s\n' "$account" | grep -Eqx '[0-9a-f]{32}'; then
+    echo 'Falta CLOUDFLARE_ACCOUNT_ID (32 caracteres) en .env.local.' >&2
     exit 1
 fi
 if [ -z "$(setting VITE_DROPBOX_APP_KEY)" ]; then
@@ -22,4 +22,4 @@ fi
 
 pnpm install --frozen-lockfile
 pnpm check
-CLOUDFLARE_ACCOUNT_ID=$account CLOUDFLARE_API_TOKEN=$token pnpm dlx wrangler@4 deploy
+CLOUDFLARE_ACCOUNT_ID=$account pnpm dlx wrangler@4 deploy --profile "$profile"
