@@ -1,17 +1,22 @@
 import { useEffect, useRef, useState, type ComponentType } from 'react';
+import type { Period } from './domain/period';
 import { createAuth, type Auth } from './dropbox/auth';
 import { createDropbox } from './dropbox/files';
+import { CompareScreen } from './screens/Compare';
 import { Connect } from './screens/Connect';
 import { FileChooser, type ChosenFile } from './screens/FileChooser';
 import { Holdings } from './screens/Holdings';
+import { PerformanceScreen } from './screens/Performance';
 import { Unlock } from './screens/Unlock';
-import { usePortfolioFiles, type OpenFile } from './usePortfolioFiles';
+import { usePortfolioFiles, type ScreenProps } from './usePortfolioFiles';
 
 const FILES_KEY = 'portfolio.files';
 
 /** The screens of the bottom navigation. */
-const SCREENS: { label: string; Screen: ComponentType<{ file: OpenFile }> }[] = [
+const SCREENS: { label: string; Screen: ComponentType<ScreenProps> }[] = [
   { label: 'Cartera', Screen: Holdings },
+  { label: 'Rendimiento', Screen: PerformanceScreen },
+  { label: 'Comparar', Screen: CompareScreen },
 ];
 
 export function App() {
@@ -38,6 +43,7 @@ function Session({ appKey }: { appKey: string }) {
   const [active, setActive] = useState<string>();
   const [screen, setScreen] = useState(0);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [period, setPeriod] = useState<Period>('1A');
   const portfolios = usePortfolioFiles({
     dropbox,
     paths: connected ? files.map((file) => file.path) : [],
@@ -132,7 +138,7 @@ function Session({ appKey }: { appKey: string }) {
             </div>
           )
         )}
-        {open && <Screen key={path} file={open} />}
+        {open && <Screen key={path} file={open} period={period} onPeriod={setPeriod} />}
       </main>
 
       <nav className="bottom" aria-label="Secciones">

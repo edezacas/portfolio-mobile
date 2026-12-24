@@ -399,7 +399,10 @@ public class Oracle
                         .filter(s -> List.of("Índice", "Beta Inc", "Delta NV").contains(s.getName())).toList();
         result.put("intervals", List.of(interval(client, converter, date(1, 1), date(12, 31), benchmarks),
                         interval(client, converter, date(4, 1), date(10, 31), benchmarks),
-                        interval(client, converter, date(6, 13), date(6, 20), benchmarks)));
+                        interval(client, converter, date(6, 13), date(6, 20), benchmarks),
+                        // "1A" (from the day before the first transaction) and "1M" seen on 2025-12-24
+                        interval(client, converter, date(1, 7), date(12, 24), benchmarks),
+                        interval(client, converter, date(11, 24), date(12, 24), benchmarks)));
         return result;
     }
 

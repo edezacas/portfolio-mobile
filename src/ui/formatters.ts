@@ -23,6 +23,27 @@ export const formatPrice = (price: bigint, currency: string) => money(currency, 
 
 export const formatShares = (value: bigint) => shares.format(decimal(value, 8));
 
+/** `value` is a fraction, 0.1 = 10 %. */
+export const formatPercent = (value: number, decimals = 2) =>
+  new Intl.NumberFormat(LOCALE, {
+    style: 'percent',
+    useGrouping: 'always',
+    signDisplay: 'exceptZero',
+    minimumFractionDigits: decimals,
+    maximumFractionDigits: 2,
+  }).format(value);
+
+/** A gain or a loss, with its sign. */
+export const formatSignedMoney = (cents: bigint, currency: string, decimals = 2) =>
+  new Intl.NumberFormat(LOCALE, {
+    style: 'currency',
+    currency,
+    useGrouping: 'always',
+    signDisplay: 'exceptZero',
+    minimumFractionDigits: decimals,
+    maximumFractionDigits: decimals,
+  }).format(decimal(cents, 2));
+
 export const formatDay = (epochDay: number) => date.format(epochDay * DAY_MS);
 
 export const todayDay = (now = new Date()) => Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) / DAY_MS;

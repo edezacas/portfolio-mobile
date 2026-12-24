@@ -6,6 +6,14 @@
   --accent: #257de0;
   --error: #c62828;
   --line: #e2e2e2;
+  --series-1: #257de0;
+  --series-2: #f47230;
+  --series-3: #00b894;
+  --series-4: #f2a600;
+  --series-5: #ee7fac;
+  --series-6: #008a17;
+  --series-7: #6a4ce2;
+  --series-8: #ec4647;
   color-scheme: light dark;
 }
 
@@ -18,6 +26,14 @@
     --accent: #338ced;
     --error: #ff7b72;
     --line: #2e2e2e;
+    --series-1: #338ced;
+    --series-2: #e76624;
+    --series-3: #00a888;
+    --series-4: #d28e05;
+    --series-5: #e24d8b;
+    --series-6: #0aac23;
+    --series-7: #9887ef;
+    --series-8: #eb6263;
   }
 }
 
@@ -340,4 +356,145 @@ button.entry {
   background: var(--page);
   border: 1px solid var(--line);
   border-radius: 8px;
+}
+
+.periods {
+  display: flex;
+  gap: 4px;
+}
+
+.periods button {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0 4px;
+  font-size: 0.9rem;
+  white-space: nowrap;
+}
+
+.periods button[aria-pressed='true'] {
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.panel {
+  padding: 12px;
+}
+
+.panel p {
+  margin: 0;
+}
+
+.chart {
+  position: relative;
+  margin-top: 8px;
+}
+
+.chart svg {
+  display: block;
+  width: 100%;
+  /* a horizontal drag reads the chart, a vertical one still scrolls the page */
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* Chromium rings a focused svg even after a tap; keep it for the keyboard only */
+.chart svg:focus:not(:focus-visible) {
+  outline: none;
+}
+
+.chart text {
+  fill: var(--secondary);
+  font-size: 11px;
+}
+
+/* over the lines, so that the labels stay legible where they cross */
+.chart .tick {
+  paint-order: stroke;
+  stroke: var(--surface);
+  stroke-width: 3px;
+}
+
+.chart line {
+  stroke: var(--line);
+}
+
+.chart line.zero,
+.chart line.cursor {
+  stroke: var(--secondary);
+}
+
+.chart path {
+  fill: none;
+  stroke-width: 2px;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.tooltip {
+  position: absolute;
+  top: 0;
+  max-width: 70%;
+  padding: 6px 8px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 20%);
+  font-size: 0.8rem;
+  pointer-events: none;
+}
+
+.tooltip:empty {
+  display: none;
+}
+
+.tooltip ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.key {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.key .number {
+  margin-left: auto;
+}
+
+.swatch {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+}
+
+.legend {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+}
+
+.legend .key {
+  /* a long note takes its own line rather than cutting the name */
+  flex-wrap: wrap;
+  min-height: 28px;
+}
+
+.panel > input {
+  width: 100%;
+  min-height: 44px;
+  padding: 0 12px;
+  background: var(--page);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.choices {
+  max-height: 40dvh;
+  margin: 8px -12px -12px;
+  overflow-y: auto;
 }

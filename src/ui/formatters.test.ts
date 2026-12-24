@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatDay, formatMoney, formatPrice, formatShares, todayDay } from './formatters';
+import { formatDay, formatMoney, formatPercent, formatPrice, formatShares, formatSignedMoney, todayDay } from './formatters';
 
 const plain = (text: string) => text.replace(/\s/g, ' ');
 
@@ -21,6 +21,20 @@ describe('formatters', () => {
   it('shows shares without trailing zeros', () => {
     expect(formatShares(1000000000n)).toBe('10');
     expect(formatShares(10012345678n)).toBe('100,12345678');
+  });
+
+  it('signs gains and losses, but not zero', () => {
+    expect([0.011349355, -0.000638882, 0, -0.000001].map((value) => plain(formatPercent(value)))).toEqual([
+      '+1,13 %',
+      '-0,06 %',
+      '0,00 %',
+      '0,00 %',
+    ]);
+    expect([33738n, -16059n, 0n].map((value) => plain(formatSignedMoney(value, 'EUR')))).toEqual([
+      '+337,38 €',
+      '-160,59 €',
+      '0,00 €',
+    ]);
   });
 
   it('shows an epoch day as a date', () => {

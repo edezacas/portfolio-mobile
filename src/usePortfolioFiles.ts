@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { fetchEcbRates } from './data/ecb';
 import { firstTransactionDay } from './domain/performance';
+import type { Period } from './domain/period';
 import { createConverter, requiredCurrencies, type Converter } from './domain/rates';
 import { DropboxError, type Dropbox } from './dropbox/files';
 import type { PClient } from './format/client_pb';
@@ -25,6 +26,14 @@ export interface OpenFile {
   reload(): void;
   /** Shows a newer version of the file, for instance the one just saved. */
   replace(file: PortfolioFile): void;
+}
+
+/** What every screen of the bottom navigation gets. */
+export interface ScreenProps {
+  file: OpenFile;
+  /** shared by the screens, and kept when changing file or screen */
+  period: Period;
+  onPeriod(period: Period): void;
 }
 
 /** What is known of a file but not shown. Never leaves memory. */

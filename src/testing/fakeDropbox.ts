@@ -15,6 +15,15 @@ export interface Call {
   body: string;
 }
 
+/** Leaves the app as after connecting to Dropbox and choosing these files. */
+export function storeConnection(...paths: string[]) {
+  localStorage.setItem('dropbox.refreshToken', 'refresh-1');
+  localStorage.setItem(
+    'portfolio.files',
+    JSON.stringify(paths.map((path) => ({ path, name: path.split('/').at(-1) }))),
+  );
+}
+
 /**
  * Plays Dropbox and the ECB behind `fetch`. `files` may be changed at any time.
  * `intercept` answers a request instead, or delays it by resolving to undefined later.
