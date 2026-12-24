@@ -6,7 +6,7 @@ import userEvent from '@testing-library/user-event';
 import { StrictMode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
-import { PTransaction_Type as Type, PTransactionSchema, type PClient } from '../format/client_pb';
+import { PClientSchema, PTransaction_Type as Type, PTransactionSchema, type PClient } from '../format/client_pb';
 import { openPortfolioFile } from '../format/portfolioFile';
 import { encryptPortfolio, fakeDropbox, fixture, PASSWORD, storeConnection, type Call } from '../testing/fakeDropbox';
 
@@ -118,6 +118,84 @@ function gate() {
   const held = new Promise<undefined>((resolve) => (release = () => resolve(undefined)));
   return { held, release: () => act(async () => release()) };
 }
+
+/** The fixture with securities and an account that the ECB has no rates for, or has under another code. */
+const withCurrencies = () =>
+  desktopVersion((client) => {
+    client.securities.push(
+      ...create(PClientSchema, {
+        securities: [
+          { uuid: 'twd', name: 'Taiwan', currencyCode: 'TWD' },
+          { uuid: 'gbx', name: 'Peniques', currencyCode: 'GBX' },
+        ],
+      }).securities,
+    );
+    client.accounts.push(...create(PClientSchema, { accounts: [{ uuid: 'thb', name: 'Siam', currencyCode: 'THB' }] }).accounts);
+  });
+
+const ecbCalls = (fake: { calls: Call[] }) => fake.calls.filter((call) => call.url.includes('ecb.europa.eu'));
+const reviewable = () => !screen.getByRole<HTMLButtonElement>('button', { name: 'Revisar' }).disabled;
+
+describe('a currency without exchange rates', () => {
+  const message = (currency: string) => `No hay tipo de cambio para ${currency}: añade este movimiento en el escritorio.`;
+
+  it('cannot be added to the file, neither as the security nor as the account', async () => {
+    await openForm({ [FILE]: await withCurrencies() });
+    await pick('Taiwan');
+    screen.getByText(message('TWD'));
+    expect(reviewable()).toBe(false);
+
+    // GBX is valued with the rates of the pound
+    await pick('Peniques');
+    expect(screen.queryByText(/No hay tipo de cambio/)).toBeNull();
+    expect(reviewable()).toBe(true);
+
+    await pick('Alpha SE');
+    expect(reviewable()).toBe(true);
+    await choose('Cuenta', 'Siam (THB)');
+    screen.getByText(message('THB'));
+    expect(reviewable()).toBe(false);
+  });
+
+  it('keeps the loaded rates after saving a movement', async () => {
+    const fake = await openForm({ [FILE]: await withCurrencies() });
+    await pick('Peniques');
+    await type('Participaciones', '1');
+    await type('Precio (GBX)', '100');
+    await click('Revisar');
+    await click('Guardar');
+    await saved();
+    expect(ecbCalls(fake)).toHaveLength(1);
+    await click('Cartera');
+    expect(await holdingsOfBrokerA()).toContain('Peniques');
+  });
+
+  it('is not taken as covered when the file starts to need it', async () => {
+    const fake = await openForm({ [FILE]: await withCurrencies() });
+    await reviewPurchase();
+    // meanwhile the desktop buys the security that nothing had
+    const client = await contents(fake.files[FILE]!);
+    client.transactions.push(
+      create(PTransactionSchema, {
+        uuid: 'delivery',
+        type: Type.INBOUND_DELIVERY,
+        portfolio: client.portfolios[0]!.uuid,
+        security: 'twd',
+        currencyCode: 'EUR',
+        amount: 100n,
+        shares: 100_000_000n,
+        date: timestampFromDate(new Date('2025-12-01T00:00Z')),
+      }),
+    );
+    fake.files[FILE] = await encryptPortfolio(client, PASSWORD);
+    await click('Guardar');
+
+    await see('No hay tipo de cambio para TWD');
+    expect(ecbCalls(fake)).toHaveLength(2);
+    await click('Cartera');
+    screen.getByTestId('total');
+  });
+});
 
 describe('adding a movement', () => {
   it('starts with the file, the first portfolio, its reference account and today', async () => {

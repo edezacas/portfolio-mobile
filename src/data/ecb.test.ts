@@ -69,6 +69,20 @@ describe('fetchEcbRates', () => {
     await expect(fetchEcbRates(['TWD'], START)).rejects.toThrow('No hay tipo de cambio para TWD');
   });
 
+  it('asks for the optional currencies too and does without those it does not get', async () => {
+    answer = csv(HEADER, row('USD', '2026-01-05', '1.17'), row('GBP', '2026-01-05', '0.87'));
+
+    expect(Object.keys(await fetchEcbRates(['USD'], START, ['TWD', 'GBP']))).toEqual(['USD', 'GBP']);
+    expect(urls[0]).toContain('/D.USD+TWD+GBP.EUR.');
+  });
+
+  it('gives nothing when the ECB knows none of the optional ones', async () => {
+    answer = () => new Response('No results found.', { status: 404 });
+
+    expect(await fetchEcbRates([], START, ['TWD'])).toEqual({});
+    expect(urls).toHaveLength(1);
+  });
+
   it.each([
     ['there is no network', () => Promise.reject(new TypeError('Failed to fetch'))],
     ['the ECB fails', () => new Response('oops', { status: 500 })],

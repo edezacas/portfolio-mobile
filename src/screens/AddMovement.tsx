@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { MissingReferenceError, saveTransaction } from '../data/saveTransaction';
 import { buildTransaction, parseDecimal, tradableSecurities, tradeDefaults, tradeTotals, validateTrade, type TradeError, type TradeInput } from '../domain/trade';
+import { missingRate } from '../domain/rates';
 import { ConflictError, DropboxError } from '../dropbox/files';
 import type { PTransaction } from '../format/client_pb';
 import { PortfolioFileError } from '../format/portfolioFile';
@@ -325,6 +326,8 @@ export function AddMovement({ file }: { file: OpenFile }) {
   const currency = security?.currencyCode;
   const foreign = !!currency && !!account && account.currencyCode !== currency;
   const rows = breakdown(input);
+  // the file could not be valued here with a movement in a currency without rates
+  const unrated = missingRate(file.converter, currency) ?? missingRate(file.converter, account?.currencyCode);
   const unit = (code: string | undefined) => (code ? ` (${code})` : '');
 
   const decimalField = (label: string, value: string, change: (value: string) => void) => (
@@ -449,7 +452,8 @@ export function AddMovement({ file }: { file: OpenFile }) {
           ))}
         </div>
       )}
-      <button type="submit" className="primary">
+      {unrated && <p className="error">No hay tipo de cambio para {unrated}: añade este movimiento en el escritorio.</p>}
+      <button type="submit" className="primary" disabled={!!unrated}>
         Revisar
       </button>
     </form>

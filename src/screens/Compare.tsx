@@ -1,10 +1,12 @@
 import { useMemo, useState } from 'react';
 import { benchmarkSeries, desktopBenchmarks } from '../domain/benchmark';
-import { formatPercent } from '../ui/formatters';
+import { lastPriceDay } from '../domain/prices';
+import { missingRate } from '../domain/rates';
+import { formatDay, formatPercent } from '../ui/formatters';
 import { LineChart } from '../ui/LineChart';
 import { PeriodSelector } from '../ui/PeriodSelector';
 import type { ScreenProps } from '../usePortfolioFiles';
-import { NO_TRANSACTIONS, usePerformance } from './Performance';
+import { NO_TRANSACTIONS, usePerformance, usePricesDay } from './Performance';
 
 /** With the portfolio, one line per series colour. */
 const SLOTS = 7;
@@ -15,6 +17,7 @@ type Choice = (string | null)[];
 export function CompareScreen({ file, period, onPeriod }: ScreenProps) {
   const { client, converter, path } = file;
   const perf = usePerformance(file, period);
+  const pricesDay = usePricesDay(file);
   const key = `portfolio.benchmarks:${path}`;
   const [stored, setStored] = useState(() => storedChoice(key));
   const [search, setSearch] = useState('');
@@ -35,9 +38,14 @@ export function CompareScreen({ file, period, onPeriod }: ScreenProps) {
       perf &&
       choice.flatMap((uuid, slot) => {
         if (uuid === null) return [];
+        const security = byUuid.get(uuid)!;
+        const line = { name: security.name, color: `var(--series-${slot + 2})` };
+        if (missingRate(converter, security.currencyCode)) {
+          return [{ ...line, days: [], values: [], priceDay: undefined, note: 'sin tipo de cambio' }];
+        }
         const { days, accumulated } = benchmarkSeries(perf, client, converter, uuid);
-        const color = `var(--series-${slot + 2})`;
-        return [{ name: byUuid.get(uuid)!.name, color, days, values: accumulated }];
+        const priceDay = lastPriceDay(security, perf.days.at(-1)!);
+        return [{ ...line, days, values: accumulated, priceDay, note: 'sin precios en el periodo' }];
       }),
     [perf, client, converter, choice.join()],
   );
@@ -49,6 +57,8 @@ export function CompareScreen({ file, period, onPeriod }: ScreenProps) {
     color: 'var(--series-1)',
     days: perf.days,
     values: perf.accumulated,
+    priceDay: pricesDay,
+    note: undefined,
   };
   const lines = [portfolio, ...benchmarks!];
   // a single point is what a benchmark without prices in the period gets
@@ -90,7 +100,10 @@ export function CompareScreen({ file, period, onPeriod }: ScreenProps) {
                 {drawable(line) ? (
                   <span className="number">{formatPercent(line.values.findLast(Number.isFinite)!)}</span>
                 ) : (
-                  <span className="number secondary">sin precios en el periodo</span>
+                  <span className="number secondary">{line.note}</span>
+                )}
+                {drawable(line) && line.priceDay !== undefined && (
+                  <span className="priced secondary">precio a {formatDay(line.priceDay)}</span>
                 )}
               </li>
             ))}

@@ -5,8 +5,12 @@ const DAY_MS = 86_400_000;
 /** Enough to cover weekends and holidays, so that the start day has a previous rate. */
 const DAYS_BEFORE = 10;
 
-/** Daily reference rates from `startDay` (epoch day) on, as published by the ECB. */
-export async function fetchEcbRates(currencies: string[], startDay: number): Promise<EcbRates> {
+/**
+ * Daily reference rates from `startDay` (epoch day) on, as published by the ECB. Fails without those of `needed`;
+ * an `optional` currency that the ECB does not have is left out.
+ */
+export async function fetchEcbRates(needed: string[], startDay: number, optional: string[] = []): Promise<EcbRates> {
+  const currencies = [...needed, ...optional];
   if (currencies.length === 0) return {};
 
   const start = new Date((startDay - DAYS_BEFORE) * DAY_MS).toISOString().slice(0, 10);
@@ -28,10 +32,10 @@ export async function fetchEcbRates(currencies: string[], startDay: number): Pro
     if (!rate || rate === 'NaN') continue;
     (rates[row[currencyColumn!]!] ??= []).push({ day: Date.parse(row[dayColumn!]!) / DAY_MS, rate });
   }
-  for (const currency of currencies) {
+  for (const currency of needed) {
     if (!rates[currency]) throw new UnsupportedCurrencyError(currency);
-    rates[currency].sort((a, b) => a.day - b.day);
   }
+  for (const series of Object.values(rates)) series.sort((a, b) => a.day - b.day);
   return rates;
 }
 

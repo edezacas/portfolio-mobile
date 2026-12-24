@@ -49,8 +49,8 @@ interface Slot {
   bytes?: Uint8Array;
   password?: string;
   locked?: boolean;
-  /** what the shown rates cover: the currencies from `from` (epoch day) on */
-  rates?: { converter: Converter; currencies: string[]; from: number };
+  /** what the shown rates cover, from `from` (epoch day) on; a currency asked for may not have been received */
+  rates?: { converter: Converter; asked: string[]; received: string[]; from: number };
 }
 
 const FILE_ERRORS: Record<PortfolioFileError['reason'], string> = {
@@ -99,22 +99,26 @@ export function usePortfolioFiles({
   async function show(path: string, latest: () => boolean, file: PortfolioFile, reuse = false) {
     const slot = slots.current.get(path)!;
     const { client } = file;
-    const currencies = requiredCurrencies(client);
+    const { needed, optional } = requiredCurrencies(client);
+    const currencies = [...needed, ...optional];
     const from = firstTransactionDay(client) ?? todayDay();
     const old = reuse ? slot.rates : undefined;
     const usable =
       old &&
       old.converter.termCurrency === client.baseCurrency &&
-      currencies.every((currency) => old.currencies.includes(currency));
+      needed.every((currency) => old.received.includes(currency));
     const done = (converter: Converter) => patch(path, { loading: false, data: { client, converter } });
     patch(path, { needsPassword: false, error: undefined });
-    if (usable && from >= old.from) return done(old.converter);
+    if (usable && from >= old.from && currencies.every((currency) => old.asked.includes(currency))) {
+      return done(old.converter);
+    }
 
     patch(path, { loading: true });
     try {
-      const converter = createConverter(await fetchEcbRates(currencies, from), client.baseCurrency);
+      const rates = await fetchEcbRates(needed, from, optional);
+      const converter = createConverter(rates, client.baseCurrency);
       if (!latest()) return;
-      slot.rates = { converter, currencies, from };
+      slot.rates = { converter, asked: currencies, received: Object.keys(rates), from };
       done(converter);
     } catch (error) {
       if (!latest()) return;

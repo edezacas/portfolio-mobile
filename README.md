@@ -120,7 +120,8 @@ npm run oracle -- dump <fichero> <contraseña>
   escritorio (menú Archivo > Guardar como).
 - Los valores nuevos se crean en el escritorio.
 - Los tipos de cambio son siempre los del BCE, aunque el escritorio también puede usar tipos guardados como
-  valores en el fichero.
+  valores en el fichero. Un fichero con movimientos en una moneda sin tipo del BCE no se puede abrir; si solo la
+  usan valores o cuentas sin movimientos, se abre, pero no se comparan ni se les añaden movimientos aquí.
 - Los ficheros no se suman entre sí.
 - Lo que estés rellenando vive en memoria: se pierde si cierras o recargas la aplicación, también al volver a
   conectar con Dropbox cuando la sesión ha caducado.

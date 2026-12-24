@@ -1,8 +1,9 @@
 import { readFileSync } from 'node:fs';
-import { toBinary } from '@bufbuild/protobuf';
+import { create, toBinary } from '@bufbuild/protobuf';
+import { timestampFromDate } from '@bufbuild/protobuf/wkt';
 import { zipSync } from 'fflate';
 import { vi } from 'vitest';
-import { PClientSchema, type PClient } from '../format/client_pb';
+import { PClientSchema, PTransaction_Type as Type, type PClient } from '../format/client_pb';
 
 export const PASSWORD = 'contraseña-ñ1';
 
@@ -85,6 +86,8 @@ export function fakeDropbox(files: Record<string, Uint8Array>) {
         (rates[currency] ?? [])
           .map(({ day, rate }) => `${currency},${new Date(day * 86_400_000).toISOString().slice(0, 10)},${rate}`),
       );
+      // like the real one: an unknown currency is left out, and with none known there is nothing to answer
+      if (rows.length === 0) return new Response('No results found.', { status: 404 });
       return new Response(['CURRENCY,TIME_PERIOD,OBS_VALUE', ...rows].join('\n'));
     }
     throw new Error(`Unexpected request: ${url}`);
@@ -102,6 +105,53 @@ export function fakeDropbox(files: Record<string, Uint8Array>) {
   }
 
   return fake;
+}
+
+const epochDay = (date: string) => BigInt(Date.parse(date) / 86_400_000);
+
+/**
+ * Two held securities, a sold one and unheld ones, each with prices up to another date.
+ * Meant to be valued on 2025-12-24.
+ */
+export function datedPortfolio({ held = true } = {}): Promise<Uint8Array> {
+  const security = (name: string, dates: string[], latest?: string) => ({
+    uuid: name,
+    name,
+    currencyCode: 'EUR',
+    prices: dates.map((date) => ({ date: epochDay(date), close: 100_000_000n })),
+    latest: latest ? { date: epochDay(latest), close: 100_000_000n } : undefined,
+  });
+  const movement = (type: Type, security: string, date: string) => ({
+    type,
+    portfolio: 'depot',
+    account: 'cash',
+    security,
+    currencyCode: 'EUR',
+    amount: 100n,
+    shares: 100_000_000n,
+    date: timestampFromDate(new Date(`${date}T00:00Z`)),
+  });
+  const client = create(PClientSchema, {
+    baseCurrency: 'EUR',
+    accounts: [{ uuid: 'cash', name: 'Caja', currencyCode: 'EUR' }],
+    portfolios: [{ uuid: 'depot', name: 'Depósito', referenceAccount: 'cash' }],
+    securities: [
+      security('Fondo', ['2025-06-02', '2025-12-10']),
+      security('Otro fondo', ['2025-06-02', '2025-12-05']),
+      security('Vendido', ['2025-06-02', '2025-12-20']),
+      security('Referencia', ['2025-06-02', '2025-11-02']),
+      security('Con último', ['2025-06-02', '2025-12-01'], '2025-12-22'),
+      security('Último viejo', ['2025-06-02', '2025-12-12'], '2025-12-02'),
+      security('Con futuro', ['2025-06-02', '2025-12-15', '2026-01-05']),
+    ],
+    transactions: [
+      { type: Type.DEPOSIT, account: 'cash', currencyCode: 'EUR', amount: 1000n, date: timestampFromDate(new Date('2025-06-02T00:00Z')) },
+      movement(Type.PURCHASE, 'Vendido', '2025-06-02'),
+      movement(Type.SALE, 'Vendido', '2025-12-22'),
+      ...(held ? [movement(Type.PURCHASE, 'Fondo', '2025-06-02'), movement(Type.PURCHASE, 'Otro fondo', '2025-06-02')] : []),
+    ],
+  });
+  return encryptPortfolio(client, PASSWORD);
 }
 
 /** A file as the desktop writes it, for the cases no fixture has. */

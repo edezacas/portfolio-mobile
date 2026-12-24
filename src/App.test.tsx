@@ -453,6 +453,71 @@ describe('holdings', () => {
   });
 });
 
+describe('currencies without exchange rates', () => {
+  type Movement = { security?: string; currencyCode?: string; fx?: string };
+  const day = timestampFromDate(new Date('2025-06-02T00:00Z'));
+
+  /** 1000 € in the account, of which a purchase takes 500 € for 10 shares now worth 60 € each. */
+  const watching = ({ security, currencyCode = 'EUR', fx }: Movement = {}) =>
+    encryptPortfolio(
+      emptyClient({
+        accounts: [
+          { uuid: 'cash', name: 'Caja', currencyCode: 'EUR' },
+          { uuid: 'idle', name: 'Sin usar', currencyCode: 'THB' },
+        ],
+        portfolios: [{ uuid: 'depot', name: 'Depósito', referenceAccount: 'cash' }],
+        securities: [
+          { uuid: 'fund', name: 'Fondo', currencyCode: 'EUR', prices: [{ date: 20440n, close: 6_000_000_000n }] },
+          { uuid: 'twd', name: 'Taiwan', currencyCode: 'TWD' },
+        ],
+        transactions: [
+          { type: Type.DEPOSIT, account: 'cash', currencyCode: 'EUR', amount: 100_000n, date: day },
+          { type: Type.PURCHASE, account: 'cash', portfolio: 'depot', security: 'fund', currencyCode: 'EUR', amount: 50_000n, shares: 1_000_000_000n, date: day },
+          ...(security || fx || currencyCode !== 'EUR'
+            ? [
+                {
+                  type: Type.INBOUND_DELIVERY,
+                  portfolio: 'depot',
+                  security: security ?? 'fund',
+                  currencyCode,
+                  amount: 100n,
+                  shares: 100_000_000n,
+                  date: day,
+                  units: fx ? [{ currencyCode: 'EUR', amount: 100n, fxCurrencyCode: fx, fxAmount: 100n }] : [],
+                },
+              ]
+            : []),
+        ],
+      }),
+      PASSWORD,
+    );
+
+  async function openWatching(movement?: Movement) {
+    const fake = fakeDropbox({ [BASIC]: await watching(movement) });
+    chosen(BASIC);
+    open();
+    await unlock(PASSWORD);
+    return fake;
+  }
+
+  it('shows the whole file when only unused securities and accounts have them', async () => {
+    const fake = await openWatching();
+    expect(await total()).toBe('1.100,00 €');
+    // they are asked anyway, for comparing and for adding
+    expect(fake.calls.find((call) => call.url.includes('ecb.europa.eu'))!.url).toContain('/D.THB+TWD.EUR.');
+  });
+
+  it.each([
+    ['a security of a transaction', { security: 'twd' }],
+    ['a transaction', { currencyCode: 'TWD' }],
+    ['the exchange of a transaction', { fx: 'TWD' }],
+  ])('rejects the file when %s needs one', async (_, movement) => {
+    await openWatching(movement);
+    await see('No hay tipo de cambio para TWD');
+    expect(screen.queryByTestId('total')).toBeNull();
+  });
+});
+
 describe('a file that fails', () => {
   const XML_MESSAGE =
     'Este fichero está en formato XML. En el escritorio guárdalo como binario, con o sin contraseña (menú Archivo > Guardar como).';

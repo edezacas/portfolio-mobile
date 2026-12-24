@@ -101,17 +101,42 @@ function parseDecimal(value: string): Rate {
   return { unscaled: BigInt(integer + fraction), scale: fraction.length };
 }
 
-export function requiredCurrencies(client: PClient): string[] {
-  const currencies = [
+/**
+ * The ECB currencies of a file. It cannot be valued without the `needed` ones: the base currency, those of the
+ * transactions and those of the accounts and securities in them. The `optional` ones are of what nothing uses yet.
+ */
+export function requiredCurrencies(client: PClient): { needed: string[]; optional: string[] } {
+  const used = new Set(
+    client.transactions.flatMap((transaction) => [transaction.account, transaction.otherAccount, transaction.security]),
+  );
+  const all = [...client.accounts, ...client.securities];
+  const needed = ecbCurrencies([
     client.baseCurrency,
-    ...client.accounts.map((account) => account.currencyCode),
-    ...client.securities.map((security) => security.currencyCode),
+    ...all.filter((item) => used.has(item.uuid)).map((item) => item.currencyCode),
     ...client.transactions.flatMap((transaction) => [
       transaction.currencyCode,
       ...transaction.units.flatMap((unit) => [unit.currencyCode, unit.fxCurrencyCode]),
     ]),
-  ];
-  const needed = new Set(currencies.map((currency) => (currency ? (MINOR_UNITS[currency] ?? currency) : 'EUR')));
-  needed.delete('EUR');
-  return [...needed];
+  ]);
+  const optional = ecbCurrencies(all.map((item) => item.currencyCode)).filter((currency) => !needed.includes(currency));
+  return { needed, optional };
+}
+
+/** As the ECB names them, without repetitions and without the euro, which needs no rate. */
+function ecbCurrencies(currencies: (string | undefined)[]): string[] {
+  const names = new Set(currencies.map((currency) => (currency ? (MINOR_UNITS[currency] ?? currency) : 'EUR')));
+  names.delete('EUR');
+  return [...names];
+}
+
+/** The currency that keeps the converter from valuing `currency`, if any. */
+export function missingRate(converter: Converter, currency: string | undefined): string | undefined {
+  if (!currency) return undefined;
+  try {
+    converter.rate(0, currency);
+  } catch (error) {
+    if (error instanceof UnsupportedCurrencyError) return error.currency;
+    throw error;
+  }
+  return undefined;
 }

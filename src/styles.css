@@ -493,6 +493,23 @@ button.entry {
   min-height: 28px;
 }
 
+.legend .name {
+  /* stays beside the swatch and gives way to the figure, however long it is */
+  flex: 1 1 8rem;
+}
+
+.periods + .summary {
+  margin-top: 8px;
+}
+
+.legend .priced {
+  /* its own line, indented past the swatch, so that it takes no room from the name */
+  flex-basis: 100%;
+  margin-top: -8px;
+  padding-left: 20px;
+  font-size: 0.8rem;
+}
+
 .panel > input,
 .movement label > input:not([type='radio']),
 .movement select {

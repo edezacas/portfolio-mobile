@@ -7,7 +7,8 @@ import { StrictMode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
 import { PClientSchema, PTransaction_Type as Type } from '../format/client_pb';
-import { encryptPortfolio, fakeDropbox, fixture, PASSWORD, storeConnection } from '../testing/fakeDropbox';
+import { openPortfolioFile } from '../format/portfolioFile';
+import { datedPortfolio, encryptPortfolio, fakeDropbox, fixture, PASSWORD, storeConnection } from '../testing/fakeDropbox';
 
 const FIRST = '/Otros/ibkr.portfolio';
 const SECOND = '/Otros/copia.portfolio';
@@ -25,7 +26,15 @@ const click = async (name: string) => user.click(await screen.findByRole('button
 const legend = async () =>
   within(await screen.findByRole('list', { name: 'Leyenda' }, { timeout: 4000 }))
     .getAllByRole('listitem')
-    .map((item) => item.textContent!.replace(/\s/g, ' '));
+    // the name and the figure; the price date is checked apart
+    .map((item) => `${item.querySelector('.name')!.textContent}${item.querySelector('.number')!.textContent}`.replace(/\s/g, ' '));
+/** The price date of each line of the legend. */
+const priceDates = () =>
+  Object.fromEntries(
+    within(screen.getByRole('list', { name: 'Leyenda' }))
+      .getAllByRole('listitem')
+      .map((item) => [item.querySelector('.name')!.textContent, item.querySelector('.priced')?.textContent]),
+  );
 /** The colour slot of each line of the legend. */
 const colours = () =>
   Object.fromEntries(
@@ -173,6 +182,53 @@ describe('compare screen', () => {
     ]);
     expect(drawn()).toEqual(['var(--series-1)', 'var(--series-4)']);
     expect(document.body.textContent).not.toMatch(/NaN|∞|Infinity/);
+  });
+
+  it('dates each drawn line with its own last price', async () => {
+    await openScreen({ [FIRST]: await datedPortfolio() });
+    await toggle('Referencia', 'Con último', 'Último viejo', 'Con futuro');
+    expect(priceDates()).toEqual({
+      ibkr: 'precio a 10/12/2025',
+      Referencia: 'precio a 02/11/2025',
+      'Con último': 'precio a 22/12/2025',
+      'Último viejo': 'precio a 12/12/2025',
+      'Con futuro': 'precio a 15/12/2025',
+    });
+
+    // its last price is before the period, so it is not drawn
+    await click('1M');
+    expect(priceDates().Referencia).toBeUndefined();
+    expect(priceDates()['Con último']).toBe('precio a 22/12/2025');
+  });
+
+  it('gives the portfolio no price date with nothing held today', async () => {
+    await openScreen({ [FIRST]: await datedPortfolio({ held: false }) });
+    expect(priceDates()).toEqual({ ibkr: undefined });
+  });
+
+  it('says that a benchmark has no exchange rate and draws the others', async () => {
+    const { client } = await openPortfolioFile(fixture('multi.portfolio'), PASSWORD);
+    const { securities } = create(PClientSchema, {
+      securities: [
+        {
+          uuid: 'twd',
+          name: 'Taiwan',
+          currencyCode: 'TWD',
+          prices: [
+            { date: 20241n, close: 100n },
+            { date: 20440n, close: 200n },
+          ],
+        },
+        { uuid: 'thb', name: 'Siam', currencyCode: 'THB' },
+      ],
+    });
+    client.securities.push(...securities);
+    await openScreen({ [FIRST]: await encryptPortfolio(client, PASSWORD) });
+    await toggle('Taiwan', 'Siam');
+
+    expect(await legend()).toEqual(['ibkr+1,13 %', 'Índice-1,57 %', 'Taiwansin tipo de cambio', 'Siamsin tipo de cambio']);
+    expect(drawn()).toEqual(['var(--series-1)', 'var(--series-2)']);
+    expect(priceDates().Taiwan).toBeUndefined();
   });
 
   it('drops the chosen benchmarks that are gone or retired, keeping the others in their place', async () => {

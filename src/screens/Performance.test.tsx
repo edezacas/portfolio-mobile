@@ -6,7 +6,7 @@ import { StrictMode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
 import { PClientSchema } from '../format/client_pb';
-import { encryptPortfolio, fakeDropbox, fixture, PASSWORD, storeConnection } from '../testing/fakeDropbox';
+import { datedPortfolio, encryptPortfolio, fakeDropbox, fixture, PASSWORD, storeConnection } from '../testing/fakeDropbox';
 
 const FIRST = '/Otros/ibkr.portfolio';
 const SECOND = '/Otros/copia.portfolio';
@@ -59,6 +59,19 @@ describe('performance screen', () => {
     await click('1M');
     expect(await figures()).toEqual(['+1,64 %', '+449,18 €']);
     expect(pressed()).toEqual(['1M']);
+  });
+
+  it('dates the prices like the holdings: the newest among what is held today', async () => {
+    await openScreen({ [FIRST]: await datedPortfolio() });
+    await screen.findByText('Precios a 10/12/2025');
+    await click('Cartera');
+    await screen.findByText('Precios a 10/12/2025');
+  });
+
+  it('shows no price date with nothing held today', async () => {
+    await openScreen({ [FIRST]: await datedPortfolio({ held: false }) });
+    await region('Rentabilidad (%)');
+    expect(screen.queryByText(/Precios a/)).toBeNull();
   });
 
   it('offers the periods in order', async () => {

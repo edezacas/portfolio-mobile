@@ -1,7 +1,8 @@
 import { useMemo } from 'react';
+import { holdings } from '../domain/holdings';
 import { firstTransactionDay, performance } from '../domain/performance';
 import { periodStart, type Period } from '../domain/period';
-import { formatPercent, formatSignedMoney, todayDay } from '../ui/formatters';
+import { formatDay, formatPercent, formatSignedMoney, todayDay } from '../ui/formatters';
 import { LineChart } from '../ui/LineChart';
 import { PeriodSelector } from '../ui/PeriodSelector';
 import type { OpenFile, ScreenProps } from '../usePortfolioFiles';
@@ -18,8 +19,15 @@ export function usePerformance({ client, converter }: OpenFile, period: Period) 
   }, [client, converter, period, today]);
 }
 
+/** The date of the prices that value the file today, as in the holdings; undefined with nothing held. */
+export function usePricesDay({ client, converter }: OpenFile) {
+  const today = todayDay();
+  return useMemo(() => holdings(client, converter, today).pricesDay, [client, converter, today]);
+}
+
 export function PerformanceScreen({ file, period, onPeriod }: ScreenProps) {
   const result = usePerformance(file, period);
+  const pricesDay = usePricesDay(file);
   if (!result) return <p>{NO_TRANSACTIONS}</p>;
 
   const currency = file.client.baseCurrency;
@@ -28,6 +36,11 @@ export function PerformanceScreen({ file, period, onPeriod }: ScreenProps) {
   return (
     <>
       <PeriodSelector period={period} onPeriod={onPeriod} />
+      {pricesDay !== undefined && (
+        <div className="summary">
+          <p className="secondary">Precios a {formatDay(pricesDay)}</p>
+        </div>
+      )}
       <section aria-labelledby="accumulated">
         <header className="heading">
           <h2 id="accumulated">Rentabilidad (%)</h2>

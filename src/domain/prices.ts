@@ -13,6 +13,14 @@ export function historicPrices(security: PSecurity): Price[] {
     .sort((a, b) => a.day - b.day);
 }
 
+/** The day of the newest price, historic or `latest`, up to `day`. */
+export function lastPriceDay(security: PSecurity, day: number): number | undefined {
+  const days = [...security.prices, ...(security.latest ? [security.latest] : [])]
+    .map((price) => Number(price.date))
+    .filter((priced) => priced <= day);
+  return days.length ? days.reduce((last, priced) => Math.max(last, priced)) : undefined;
+}
+
 /** The price of a security on a day; cheap when asked for ascending days. */
 export function priceCursor(security: PSecurity): (day: number) => Price {
   const prices = historicPrices(security);

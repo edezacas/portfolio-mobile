@@ -1,7 +1,7 @@
 import { create } from '@bufbuild/protobuf';
 import { describe, expect, it } from 'vitest';
-import { PClientSchema } from '../format/client_pb';
-import { createConverter, requiredCurrencies, UnsupportedCurrencyError, type EcbRates } from './rates';
+import { PClientSchema, PTransaction_Type as Type } from '../format/client_pb';
+import { createConverter, missingRate, requiredCurrencies, UnsupportedCurrencyError, type EcbRates } from './rates';
 
 const ecb: EcbRates = {
   USD: [
@@ -66,13 +66,46 @@ describe('rates', () => {
     expect(() => createConverter({ USD: [] }, 'EUR').convert(100, 'USD', 100n)).toThrow('USD');
   });
 
-  it('lists the ECB currencies a file needs', () => {
+  it('needs the currencies of the base, the transactions and what they touch; the rest are optional', () => {
     const client = create(PClientSchema, {
       baseCurrency: 'CHF',
-      accounts: [{ currencyCode: 'EUR' }, { currencyCode: 'USD' }],
-      securities: [{ currencyCode: 'GBX' }, { currencyCode: 'ILA' }, { currencyCode: 'ZAC' }, {}],
-      transactions: [{ currencyCode: 'SEK', units: [{ currencyCode: 'SEK', fxCurrencyCode: 'NOK' }] }],
+      accounts: [
+        { uuid: 'from', currencyCode: 'USD' },
+        { uuid: 'to', currencyCode: 'DKK' },
+        { uuid: 'idle', currencyCode: 'THB' },
+        { uuid: 'euro', currencyCode: 'EUR' },
+      ],
+      securities: [
+        { uuid: 'held', currencyCode: 'GBX' },
+        { uuid: 'watched', currencyCode: 'ILA' },
+        { uuid: 'pound', currencyCode: 'GBP' },
+        { uuid: 'rand', currencyCode: 'ZAC' },
+        { uuid: 'index' },
+      ],
+      transactions: [
+        {
+          type: Type.CASH_TRANSFER,
+          account: 'from',
+          otherAccount: 'to',
+          security: 'held',
+          currencyCode: 'SEK',
+          units: [{ currencyCode: 'PLN', fxCurrencyCode: 'NOK' }],
+        },
+      ],
     });
-    expect(requiredCurrencies(client).sort()).toEqual(['CHF', 'GBP', 'ILS', 'NOK', 'SEK', 'USD', 'ZAR']);
+    const { needed, optional } = requiredCurrencies(client);
+    expect(needed.sort()).toEqual(['CHF', 'DKK', 'GBP', 'NOK', 'PLN', 'SEK', 'USD']);
+    expect(optional.sort()).toEqual(['ILS', 'THB', 'ZAR']);
+  });
+
+  it('tells which currency a converter cannot value', () => {
+    const toEur = createConverter(ecb, 'EUR');
+    expect(missingRate(toEur, 'TWD')).toBe('TWD');
+    expect(missingRate(toEur, 'ILA')).toBe('ILS');
+    expect(missingRate(toEur, 'GBX')).toBeUndefined();
+    expect(missingRate(toEur, 'EUR')).toBeUndefined();
+    // an index has none
+    expect(missingRate(toEur, '')).toBeUndefined();
+    expect(missingRate(toEur, undefined)).toBeUndefined();
   });
 });

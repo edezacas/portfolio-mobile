@@ -1,7 +1,7 @@
 import { create } from '@bufbuild/protobuf';
 import { describe, expect, it } from 'vitest';
 import { PSecuritySchema } from '../format/client_pb';
-import { marketValue, priceCursor } from './prices';
+import { lastPriceDay, marketValue, priceCursor } from './prices';
 
 const security = (prices: [number, number][], latest?: [number, number]) =>
   create(PSecuritySchema, {
@@ -10,6 +10,17 @@ const security = (prices: [number, number][], latest?: [number, number]) =>
   });
 
 const at = (subject: ReturnType<typeof security>, day: number) => priceCursor(subject)(day);
+
+describe('day of the last price', () => {
+  it('is the newest of the history and `latest` up to the day', () => {
+    expect(lastPriceDay(security([[20, 200], [10, 100]]), 99)).toBe(20);
+    expect(lastPriceDay(security([[10, 100], [20, 200]], [25, 250]), 25)).toBe(25);
+    expect(lastPriceDay(security([[10, 100], [20, 200]], [25, 250]), 24)).toBe(20);
+    expect(lastPriceDay(security([[10, 100], [30, 300]], [20, 250]), 29)).toBe(20);
+    expect(lastPriceDay(security([], [25, 250]), 30)).toBe(25);
+    expect(lastPriceDay(security([[10, 100]]), 9)).toBeUndefined();
+  });
+});
 
 describe('price of a day', () => {
   const unordered = security([[20, 200], [10, 100], [30, 300]]);
