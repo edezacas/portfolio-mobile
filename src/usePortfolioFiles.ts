@@ -64,6 +64,8 @@ export interface ScreenProps {
 interface Slot {
   /** counts the operations, so that the answer of a superseded one is dropped */
   ticket: number;
+  /** when it was last asked of Dropbox, in ms */
+  asked: number;
   bytes?: Uint8Array;
   password?: string;
   locked?: boolean;
@@ -77,6 +79,9 @@ interface Slot {
   /** how the latest request for them ended; unset while it is under way */
   unpriced?: { names: string[]; all: boolean };
 }
+
+/** An installed app stays open for days, so coming back to it refreshes the files, but not after a mere glance away. */
+const STALE_AFTER_MS = 5 * 60_000;
 
 const FILE_ERRORS: Record<PortfolioFileError['reason'], string> = {
   'wrong-password': 'Contraseña incorrecta',
@@ -273,8 +278,9 @@ export function usePortfolioFiles({
   }
 
   async function load(path: string) {
-    const slot: Slot = slots.current.get(path) ?? { ticket: 0, quotes: new Map() };
+    const slot: Slot = slots.current.get(path) ?? { ticket: 0, asked: 0, quotes: new Map() };
     slots.current.set(path, slot);
+    slot.asked = Date.now();
     const latest = start(path, slot);
     slot.locked = false;
     patch(path, { loading: true, needsPassword: false, error: undefined });
@@ -301,6 +307,18 @@ export function usePortfolioFiles({
       if (!slots.current.has(path)) void load(path);
     }
   }, [paths.join('\n')]);
+
+  useEffect(() => {
+    function refresh() {
+      if (document.visibilityState !== 'visible') return;
+      for (const [path, slot] of slots.current) {
+        // a locked one has nothing to refresh, and its password may be half typed
+        if (!slot.locked && Date.now() - slot.asked >= STALE_AFTER_MS) void load(path);
+      }
+    }
+    document.addEventListener('visibilitychange', refresh);
+    return () => document.removeEventListener('visibilitychange', refresh);
+  });
 
   return {
     state: (path: string): FileState => states[path] ?? { loading: true },

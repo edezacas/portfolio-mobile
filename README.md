@@ -16,6 +16,8 @@ Hace:
 - **Añadir**: una compra o una venta, que se guarda en el propio fichero.
 - Pone al día los precios de los valores que en el escritorio usan Yahoo Finance, también los días que falten. Solo se
   ven en la aplicación: no se guardan en el fichero.
+- Se actualiza sola al abrirla, y al volver a ella si han pasado al menos 5 minutos. **Actualizar**, en el menú, lo hace
+  en el momento.
 
 No hace:
 

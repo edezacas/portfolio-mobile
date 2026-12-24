@@ -1169,6 +1169,77 @@ describe('prices from Yahoo', () => {
   });
 });
 
+describe('coming back to the app', () => {
+  const minutes = (count: number) => vi.setSystemTime(Date.now() + count * 60_000);
+  const comeBack = () => act(async () => void document.dispatchEvent(new Event('visibilitychange')));
+  const hide = (state: DocumentVisibilityState) =>
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue(state);
+  afterEach(() => void vi.restoreAllMocks());
+
+  it('refreshes the open files after a while, without asking for the password again', async () => {
+    const fake = fakeDropbox(two());
+    chosen(BASIC, MULTI);
+    open();
+    await unlock(PASSWORD);
+    expect(await total()).toBe(BASIC_TOTAL);
+    await waitFor(() => expect(screen.queryByRole('status')).toBeNull());
+
+    fake.files[BASIC] = await encryptPortfolio(deposit(777_700n), PASSWORD);
+    minutes(5);
+    await comeBack();
+    await waitFor(async () => expect(await total()).toBe('7.777,00 €'));
+    expect(fake.downloads(BASIC)).toHaveLength(2);
+    expect(fake.downloads(MULTI)).toHaveLength(2);
+
+    // and counts again from there
+    minutes(4);
+    await comeBack();
+    expect(fake.downloads(BASIC)).toHaveLength(2);
+  });
+
+  it('does nothing after a moment, nor when leaving', async () => {
+    const fake = fakeDropbox({ [BASIC]: fondos });
+    chosen(BASIC);
+    open();
+    await unlock(PASSWORD);
+    await total();
+
+    minutes(4);
+    await comeBack();
+    minutes(10);
+    hide('hidden');
+    await comeBack();
+    expect(fake.downloads(BASIC)).toHaveLength(1);
+  });
+
+  it('does not disturb the password being typed', async () => {
+    const fake = fakeDropbox({ [BASIC]: fondos });
+    chosen(BASIC);
+    open();
+    const field = (await passwordField()) as HTMLInputElement;
+    await user.type(field, 'contra');
+    minutes(10);
+    await comeBack();
+    expect(fake.downloads(BASIC)).toHaveLength(1);
+    expect(((await passwordField()) as HTMLInputElement).value).toBe('contra');
+  });
+
+  it('keeps the movement being added', async () => {
+    const fake = fakeDropbox({ [PLAIN]: fixture('basic-plain.portfolio') });
+    chosen(PLAIN);
+    open();
+    await total();
+    await click('Añadir');
+    await click('ACME');
+    await user.type(screen.getByLabelText('Participaciones'), '7');
+    minutes(10);
+    await comeBack();
+    await waitFor(() => expect(fake.downloads(PLAIN)).toHaveLength(2));
+    await waitFor(() => expect(screen.queryByText('Actualizando…')).toBeNull());
+    expect(screen.getByLabelText<HTMLInputElement>('Participaciones').value).toBe('7');
+  });
+});
+
 describe('a slow or unavailable ECB', () => {
   const RATES_KEY = `portfolio.rates:${BASIC}`;
   const BCE_ERROR = 'No se han podido obtener los tipos de cambio del BCE';
