@@ -70,6 +70,34 @@ describe('holdings', () => {
     });
   });
 
+  it('converts through the currency the desktop takes when two paths weigh the same', () => {
+    const converter = createConverter(
+      { HKD: [{ day: 1, rate: '9.1650' }], USD: [{ day: 1, rate: '1.1780' }] },
+      'EUR',
+      create(PClientSchema, {
+        securities: [
+          { currencyCode: 'HKD', targetCurrencyCode: 'TWD', prices: [price(DAY, (403n * PRICE) / 100n)] },
+          { currencyCode: 'USD', targetCurrencyCode: 'TWD', prices: [price(DAY, (315n * PRICE) / 10n)] },
+        ],
+      }).securities,
+    );
+    const result = holdings(
+      client({
+        accounts: [{ uuid: 'cash', name: 'Cash', currencyCode: 'TWD' }],
+        securities: [{ uuid: 's', currencyCode: 'TWD', prices: [price(DAY, 1490n * PRICE)] }],
+        transactions: [
+          { type: Type.DEPOSIT, account: 'cash', currencyCode: 'TWD', amount: 510_000_00n, date: at(DAY) },
+          { type: Type.INBOUND_DELIVERY, portfolio: 'a', security: 's', shares: 1000n * SHARE, date: at(DAY) },
+        ],
+      }),
+      converter,
+      DAY,
+    );
+
+    // via USD; via HKD it would be 54149.25
+    expect(result.total).toBe(53_898_19n);
+  });
+
   it('values each security once over all portfolios in the total', () => {
     const result = holdings(
       client({

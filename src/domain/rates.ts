@@ -29,8 +29,22 @@ const ecbName = (currency: string) => MINOR_UNITS[currency] ?? currency;
 
 /** Those of the history that the desktop downloads; the ECB's API also has remains of others. */
 const ECB_CURRENCIES = (
-  'AUD BGN BRL CAD CHF CNY CYP CZK DKK EEK GBP HKD HRK HUF IDR ILS INR ISK JPY KRW LTL LVL MTL MXN MYR NOK NZD ' +
-  'PHP PLN ROL RON RUB SEK SGD SIT SKK THB TRL TRY USD ZAR'
+  'AUD BGN BRL CAD CHF CNY CZK DKK EEK GBP HKD HRK HUF IDR ILS INR ISK JPY KRW LTL LVL MXN MYR NOK NZD ' +
+  'PHP PLN RON RUB SEK SGD THB TRY USD ZAR'
+).split(' ');
+
+/**
+ * The currencies the desktop knows, in the order of the hash set in which it looks for the next one to visit: among
+ * paths of the same weight, that order decides. Taken from the desktop in English (US).
+ */
+export const CURRENCY_ORDER = (
+  'FJD MXN STD LVL SCR CDF BBD GTQ CLP HNL UGX ZAR TND STN SLE CUC BSD SLL SDG IQD CUP GMD TWD RSD DOP KMF MYR FKP ' +
+  'XOF GEL UYU MAD CVE TOP OMR AZN PGK KES SEK BTN UAH GNF MZN ERN SVC ARS QAR IRR NLG THB UZS XPF CNY MRU BDT LYD ' +
+  'BMD BUK KWD PHP RUB PYG ISK JMD BEF ESP COP MKD USD DZD PAB SGD ETB VED KGS SOS VEF VUV LAK BND ZMK XAF ILA LRD ' +
+  'CHF ATS HRK ITL DJF ALL VES ZMW TZS VND AUD ILS GHS GYD KPW KHR BOB MDL IDR KYD AMD BWP SHP TRY LBP TJS JOD AED ' +
+  'RWF HKD EUR LSL DKK CAD BGN MMK EEK NOK SYP ZWG MUR ZWL GIP RON LKR NGN CZK IEP CRC PKR GRD XCD HTG ANG XCG BHD ' +
+  'PTE KZT SZL SRD LTL SAR TTD YER MVR AFN INR AWG NPR KRW MNT JPY AOA PLN GBP SBD BYN HUF BYR GBX LUF BIF MWK MGA ' +
+  'FIM BZD DEM BAM MOP EGP NAD SSP NIO PEN WST NZD TMT FRF BRL ZAC'
 ).split(' ');
 
 /** The fixed rates of the desktop, as [from, to, rate]. */
@@ -92,8 +106,11 @@ function steps(ecb: [string, Step['rate']][], securities: PSecurity[]): Step[] {
       const newest = latest?.close ? latest : undefined;
       // one without prices, for instance just created, must not stand in the way of another path
       if (!from || !to || (prices.length === 0 && !newest)) return [];
-      const price = priceCursor({ prices, latest: newest });
-      return [{ from, to, weight: 1, rate: (day: number) => ({ unscaled: price(day).value, scale: 8 }) }];
+      const desktop = priceCursor(security);
+      const quoted = priceCursor({ prices, latest: newest });
+      // where the desktop's price is 0 it takes a rate of 1: then the price is chosen again without the zeros
+      const value = (day: number) => desktop(day).value || quoted(day).value;
+      return [{ from, to, weight: 1, rate: (day: number) => ({ unscaled: value(day), scale: 8 }) }];
     }),
   ];
   return direct.flatMap((step) => [
@@ -118,8 +135,11 @@ function pathsFrom(all: Step[], source: string): Map<string, Step[]> {
   const visited = new Set<string>();
   for (;;) {
     let node: string | undefined;
-    for (const [currency, weight] of weights) {
-      if (!visited.has(currency) && (node === undefined || weight < weights.get(node)!)) node = currency;
+    // only the currencies the desktop knows are visited, and of the nearest ones the first in its order
+    for (const currency of CURRENCY_ORDER) {
+      const weight = weights.get(currency);
+      if (weight === undefined || visited.has(currency)) continue;
+      if (node === undefined || weight < weights.get(node)!) node = currency;
     }
     if (node === undefined) return paths;
     visited.add(node);

@@ -11,14 +11,17 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 import name.abuchen.portfolio.model.*;
 import name.abuchen.portfolio.money.CurrencyConverter;
 import name.abuchen.portfolio.money.CurrencyConverterImpl;
+import name.abuchen.portfolio.money.CurrencyUnit;
 import name.abuchen.portfolio.money.ExchangeRate;
 import name.abuchen.portfolio.money.ExchangeRateProvider;
 import name.abuchen.portfolio.money.ExchangeRateProviderFactory;
@@ -72,6 +75,80 @@ public class Oracle
                         json(expected(loaded, converter(loaded, series, loaded.getBaseCurrency()))));
 
         fxFixtures(directory);
+        pathFixtures(directory);
+    }
+
+    /** Which of two paths of the same weight the desktop takes. */
+    private static void pathFixtures(File directory) throws Exception
+    {
+        LocalDate day = date(6, 16);
+        Map<String, Object> result = new LinkedHashMap<>();
+        // the set, and so the order, in which the desktop looks for the next currency to visit
+        result.put("order", new ArrayList<>(CurrencyUnit.getAvailableCurrencyUnits().stream()
+                        .map(CurrencyUnit::getCurrencyCode).collect(Collectors.toSet())));
+        result.put("day", day.toEpochDay());
+
+        List<Object> cases = new ArrayList<>();
+        tie(cases, day, "the example of the review", "TWD EUR", "HKD 9.1650, USD 1.1780",
+                        "HKD TWD 4.03, USD TWD 31.50");
+        tie(cases, day, "the example of the review, inverted", "EUR TWD", "HKD 9.1650, USD 1.1780",
+                        "HKD TWD 4.03, USD TWD 31.50");
+        tie(cases, day, "a currency quoted against two", "TWD EUR", "CHF 0.9300, SEK 11.2000",
+                        "CHF TWD 35.70, SEK TWD 3.05");
+        tie(cases, day, "a currency quoted against three", "TWD EUR", "CAD 1.6000, DKK 7.4600, NOK 11.7000",
+                        "CAD TWD 23.10, DKK TWD 4.90, NOK TWD 3.00");
+        tie(cases, day, "currencies of the same bucket", "TWD EUR", "CNY 8.2700, THB 36.9000",
+                        "CNY TWD 4.41, THB TWD 0.98");
+        tie(cases, day, "KWD/JPY with KWD/USD", "KWD EUR", "JPY 183.50, USD 1.1780",
+                        "KWD JPY 480.00, KWD USD 3.25");
+        tie(cases, day, "at the second step", "VND EUR", "CHF 0.9300, SEK 11.2000",
+                        "VND TWD 0.0012, TWD CHF 0.0280, TWD SEK 0.3270");
+        tie(cases, day, "securities and the ECB", "EUR TWD", "HKD 9.1650",
+                        "EUR CHF 0.93, CHF USD 1.27, HKD TWD 4.03, USD TWD 31.50");
+        result.put("cases", cases);
+        write(directory, "paths.json", json(result));
+    }
+
+    /**
+     * The rate of a pair "FROM TO" with the securities as written and reversed.
+     *
+     * @param ecb "CUR rate, ..."
+     * @param securities "CUR TARGET price, ..."
+     */
+    private static void tie(List<Object> cases, LocalDate day, String name, String pair, String ecb,
+                    String securities) throws Exception
+    {
+        Map<String, ExchangeRateTimeSeries> series = new LinkedHashMap<>();
+        Map<String, String> ecbRates = new LinkedHashMap<>();
+        for (String entry : ecb.split(", "))
+        {
+            String[] parts = entry.split(" ");
+            ExchangeRateTimeSeriesImpl rates = new ExchangeRateTimeSeriesImpl(new FixedExchangeRateProvider(), "EUR",
+                            parts[0]);
+            rates.addRate(new ExchangeRate(day, new BigDecimal(parts[1])));
+            series.put(parts[0], rates);
+            ecbRates.put(parts[0], parts[1]);
+        }
+
+        List<String[]> list = new ArrayList<>(Arrays.stream(securities.split(", ")).map(s -> s.split(" ")).toList());
+        for (int order = 0; order < 2; order++, Collections.reverse(list))
+        {
+            Client client = new Client();
+            for (String[] parts : list)
+                exchangeRate(client, parts[0] + "/" + parts[1], parts[0], parts[1]).addPrice(
+                                new SecurityPrice(day, new BigDecimal(parts[2]).movePointRight(8).longValueExact()));
+
+            String[] parts = pair.split(" ");
+            Map<String, Object> result = new LinkedHashMap<>();
+            result.put("name", name);
+            result.put("ecb", ecbRates);
+            result.put("securities", List.copyOf(list));
+            result.put("from", parts[0]);
+            result.put("to", parts[1]);
+            result.put("rate", converter(client, series, parts[1]).getRate(day, parts[0]).getValue()
+                            .stripTrailingZeros().toPlainString());
+            cases.add(result);
+        }
     }
 
     private static void fxFixtures(File directory) throws Exception

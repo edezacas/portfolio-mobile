@@ -20,4 +20,4 @@ exec docker run --rm --network none -e LANG=C.UTF-8 \
     -v "$repo":/w -v "$plugins":/p:ro ${mount:+-v "$mount"} -w /w eclipse-temurin:21-jdk sh -c '
         CP=$(ls /p/*.jar | grep -v 0.90.0 | tr "\n" ":")
         javac -nowarn -proc:none -encoding UTF-8 -cp "$CP" -d /tmp/cls oracle/Oracle.java &&
-        exec java -cp "/tmp/cls:$CP" Oracle "$@"' oracle "$@"
+        exec java -Duser.language=en -Duser.country=US -cp "/tmp/cls:$CP" Oracle "$@"' oracle "$@"

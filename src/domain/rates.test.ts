@@ -5,6 +5,7 @@ import { PClientSchema, PTransaction_Type as Type } from '../format/client_pb';
 import { openPortfolioFile } from '../format/portfolioFile';
 import {
   createConverter,
+  CURRENCY_ORDER,
   ecbRequest,
   missingRate,
   requiredCurrencies,
@@ -162,6 +163,17 @@ describe('rates stored in the file', () => {
     expect(rate('EUR', 'USD', 10, eurUsd, series('EUR', 'USD', [10, 3]))).toBe('1.25');
   });
 
+  it('are searched from the nearest currency on, whatever the order of the desktop', () => {
+    // FJD is the first of the order and ZAC the last: through ZAC, FJD is at 2, and directly, inverted, at 3
+    const list = [
+      series('FJD', 'TWD', [1, 4]),
+      series('TWD', 'ZAC', [1, 2]),
+      series('ZAC', 'FJD', [1, 3]),
+      series('FJD', 'EUR', [1, 5]),
+    ];
+    expect(rate('TWD', 'EUR', 1, ...list)).toBe('30');
+  });
+
   it('are inverted with 10 decimals before they are multiplied', () => {
     // 0.3333333333 squared, not 1/9
     expect(rate('TWD', 'EUR', 10, series('EUR', 'USD', [1, 3]), series('USD', 'TWD', [1, 3]))).toBe(
@@ -195,6 +207,21 @@ describe('rates stored in the file', () => {
     expect(rate('USD', 'EUR', 20, { ...eurUsd, latest: quoted([[20, 0]])[0] })).toBe('0.8');
   });
 
+  it('choose the price of the day among all of them, and again without the zeros only if it is 0', () => {
+    // `latest` is older than the price of 0 that follows it, so the desktop does not use it before that day
+    const dinar = {
+      ...series('EUR', 'KWD', [19980, 0.858], [20010, 0]),
+      latest: quoted([[19998, 0.757]])[0],
+    };
+    expect(rate('EUR', 'KWD', 20000, dinar)).toBe('0.858');
+    expect(rate('EUR', 'KWD', 20010, dinar)).toBe('0.757');
+  });
+
+  it('take `latest` when the whole history is 0', () => {
+    const dinar = { ...series('EUR', 'USD', [20010, 0]), latest: quoted([[19998, 0.757]])[0] };
+    expect(rate('EUR', 'USD', 20010, dinar)).toBe('0.757');
+  });
+
   it('serve the other converters made from this one', () => {
     const toEur = createConverter(rates, 'EUR', securities(eurUsd));
     expect(plain(toEur.with('USD').rate(10, 'EUR'))).toBe('1.25');
@@ -217,6 +244,16 @@ describe('rates stored in the file', () => {
     // 1/3.6725 and 1/2, each with 10 decimals
     expect(rate('AED', 'EUR', 10)).toBe('0.1361470388');
     expect(() => createConverter({}, 'EUR').rate(10, 'AED')).toThrow('No hay tipo de cambio para AED');
+  });
+
+  it('neither start at nor go through a currency the desktop does not know', () => {
+    const toXyz = series('TWD', 'XYZ', [10, 2]);
+    const fromXyz = series('XYZ', 'EUR', [10, 3]);
+    const toEur = createConverter(rates, 'EUR', securities(toXyz, fromXyz));
+    expect(() => toEur.rate(10, 'XYZ')).toThrow('No hay tipo de cambio para XYZ');
+    expect(() => toEur.rate(10, 'TWD')).toThrow('No hay tipo de cambio para TWD');
+    // but a path may end there, as on the desktop
+    expect(rate('EUR', 'XYZ', 10, series('EUR', 'XYZ', [10, 4]))).toBe('4');
   });
 
   it('are never 1 for lack of a path', () => {
@@ -265,6 +302,12 @@ describe('what is asked to the ECB', () => {
     });
   });
 
+  it('leaves out the currencies of the ECB that the desktop does not know', () => {
+    for (const currency of ['CYP', 'MTL', 'ROL', 'SIT', 'SKK', 'TRL']) {
+      expect(request({ used: [currency] })).toEqual({ currencies: [], essential: false });
+    }
+  });
+
   it('can be done without when only what nothing uses needs it', () => {
     expect(request({ unused: ['USD'] })).toEqual({ currencies: ['USD'], essential: false });
   });
@@ -281,5 +324,33 @@ describe('rates as the desktop chooses them', () => {
 
     const found = expected.map((entry) => ({ ...entry, rate: plain(converter.with(entry.to).rate(entry.day, entry.from)) }));
     expect(found).toEqual(expected);
+  });
+});
+
+describe('paths of the same weight', () => {
+  interface Case {
+    name: string;
+    ecb: Record<string, string>;
+    /** [from, to, price] */
+    securities: [string, string, string][];
+    from: string;
+    to: string;
+    rate: string;
+  }
+  const oracle: { order: string[]; day: number; cases: Case[] } = JSON.parse(
+    readFileSync('test/fixtures/paths.json', 'utf8'),
+  );
+
+  it('are searched in the order of the desktop', () => {
+    expect(CURRENCY_ORDER).toEqual(oracle.order);
+  });
+
+  it.each(oracle.cases)('take the one of the desktop: $name, $securities', (entry) => {
+    const ecbRates = Object.fromEntries(
+      Object.entries(entry.ecb).map(([currency, rate]) => [currency, [{ day: oracle.day, rate }]]),
+    );
+    const list = entry.securities.map(([from, to, price]) => series(from, to, [oracle.day, Number(price)]));
+    const converter = createConverter(ecbRates, entry.to, securities(...list));
+    expect(plain(converter.rate(oracle.day, entry.from))).toBe(entry.rate);
   });
 });

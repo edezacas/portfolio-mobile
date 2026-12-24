@@ -1,0 +1,583 @@
+{
+  "order": [
+    "FJD",
+    "MXN",
+    "STD",
+    "LVL",
+    "SCR",
+    "CDF",
+    "BBD",
+    "GTQ",
+    "CLP",
+    "HNL",
+    "UGX",
+    "ZAR",
+    "TND",
+    "STN",
+    "SLE",
+    "CUC",
+    "BSD",
+    "SLL",
+    "SDG",
+    "IQD",
+    "CUP",
+    "GMD",
+    "TWD",
+    "RSD",
+    "DOP",
+    "KMF",
+    "MYR",
+    "FKP",
+    "XOF",
+    "GEL",
+    "UYU",
+    "MAD",
+    "CVE",
+    "TOP",
+    "OMR",
+    "AZN",
+    "PGK",
+    "KES",
+    "SEK",
+    "BTN",
+    "UAH",
+    "GNF",
+    "MZN",
+    "ERN",
+    "SVC",
+    "ARS",
+    "QAR",
+    "IRR",
+    "NLG",
+    "THB",
+    "UZS",
+    "XPF",
+    "CNY",
+    "MRU",
+    "BDT",
+    "LYD",
+    "BMD",
+    "BUK",
+    "KWD",
+    "PHP",
+    "RUB",
+    "PYG",
+    "ISK",
+    "JMD",
+    "BEF",
+    "ESP",
+    "COP",
+    "MKD",
+    "USD",
+    "DZD",
+    "PAB",
+    "SGD",
+    "ETB",
+    "VED",
+    "KGS",
+    "SOS",
+    "VEF",
+    "VUV",
+    "LAK",
+    "BND",
+    "ZMK",
+    "XAF",
+    "ILA",
+    "LRD",
+    "CHF",
+    "ATS",
+    "HRK",
+    "ITL",
+    "DJF",
+    "ALL",
+    "VES",
+    "ZMW",
+    "TZS",
+    "VND",
+    "AUD",
+    "ILS",
+    "GHS",
+    "GYD",
+    "KPW",
+    "KHR",
+    "BOB",
+    "MDL",
+    "IDR",
+    "KYD",
+    "AMD",
+    "BWP",
+    "SHP",
+    "TRY",
+    "LBP",
+    "TJS",
+    "JOD",
+    "AED",
+    "RWF",
+    "HKD",
+    "EUR",
+    "LSL",
+    "DKK",
+    "CAD",
+    "BGN",
+    "MMK",
+    "EEK",
+    "NOK",
+    "SYP",
+    "ZWG",
+    "MUR",
+    "ZWL",
+    "GIP",
+    "RON",
+    "LKR",
+    "NGN",
+    "CZK",
+    "IEP",
+    "CRC",
+    "PKR",
+    "GRD",
+    "XCD",
+    "HTG",
+    "ANG",
+    "XCG",
+    "BHD",
+    "PTE",
+    "KZT",
+    "SZL",
+    "SRD",
+    "LTL",
+    "SAR",
+    "TTD",
+    "YER",
+    "MVR",
+    "AFN",
+    "INR",
+    "AWG",
+    "NPR",
+    "KRW",
+    "MNT",
+    "JPY",
+    "AOA",
+    "PLN",
+    "GBP",
+    "SBD",
+    "BYN",
+    "HUF",
+    "BYR",
+    "GBX",
+    "LUF",
+    "BIF",
+    "MWK",
+    "MGA",
+    "FIM",
+    "BZD",
+    "DEM",
+    "BAM",
+    "MOP",
+    "EGP",
+    "NAD",
+    "SSP",
+    "NIO",
+    "PEN",
+    "WST",
+    "NZD",
+    "TMT",
+    "FRF",
+    "BRL",
+    "ZAC"
+  ],
+  "day": 20255,
+  "cases": [
+    {
+      "name": "the example of the review",
+      "ecb": {
+        "HKD": "9.1650",
+        "USD": "1.1780"
+      },
+      "securities": [
+        [
+          "HKD",
+          "TWD",
+          "4.03"
+        ],
+        [
+          "USD",
+          "TWD",
+          "31.50"
+        ]
+      ],
+      "from": "TWD",
+      "to": "EUR",
+      "rate": "0.02694909312282857682"
+    },
+    {
+      "name": "the example of the review",
+      "ecb": {
+        "HKD": "9.1650",
+        "USD": "1.1780"
+      },
+      "securities": [
+        [
+          "USD",
+          "TWD",
+          "31.50"
+        ],
+        [
+          "HKD",
+          "TWD",
+          "4.03"
+        ]
+      ],
+      "from": "TWD",
+      "to": "EUR",
+      "rate": "0.02694909312282857682"
+    },
+    {
+      "name": "the example of the review, inverted",
+      "ecb": {
+        "HKD": "9.1650",
+        "USD": "1.1780"
+      },
+      "securities": [
+        [
+          "HKD",
+          "TWD",
+          "4.03"
+        ],
+        [
+          "USD",
+          "TWD",
+          "31.50"
+        ]
+      ],
+      "from": "EUR",
+      "to": "TWD",
+      "rate": "37.107"
+    },
+    {
+      "name": "the example of the review, inverted",
+      "ecb": {
+        "HKD": "9.1650",
+        "USD": "1.1780"
+      },
+      "securities": [
+        [
+          "USD",
+          "TWD",
+          "31.50"
+        ],
+        [
+          "HKD",
+          "TWD",
+          "4.03"
+        ]
+      ],
+      "from": "EUR",
+      "to": "TWD",
+      "rate": "37.107"
+    },
+    {
+      "name": "a currency quoted against two",
+      "ecb": {
+        "CHF": "0.9300",
+        "SEK": "11.2000"
+      },
+      "securities": [
+        [
+          "CHF",
+          "TWD",
+          "35.70"
+        ],
+        [
+          "SEK",
+          "TWD",
+          "3.05"
+        ]
+      ],
+      "from": "TWD",
+      "to": "EUR",
+      "rate": "0.02927400469218384075"
+    },
+    {
+      "name": "a currency quoted against two",
+      "ecb": {
+        "CHF": "0.9300",
+        "SEK": "11.2000"
+      },
+      "securities": [
+        [
+          "SEK",
+          "TWD",
+          "3.05"
+        ],
+        [
+          "CHF",
+          "TWD",
+          "35.70"
+        ]
+      ],
+      "from": "TWD",
+      "to": "EUR",
+      "rate": "0.02927400469218384075"
+    },
+    {
+      "name": "a currency quoted against three",
+      "ecb": {
+        "CAD": "1.6000",
+        "DKK": "7.4600",
+        "NOK": "11.7000"
+      },
+      "securities": [
+        [
+          "CAD",
+          "TWD",
+          "23.10"
+        ],
+        [
+          "DKK",
+          "TWD",
+          "4.90"
+        ],
+        [
+          "NOK",
+          "TWD",
+          "3.00"
+        ]
+      ],
+      "from": "TWD",
+      "to": "EUR",
+      "rate": "0.02735678723078185698"
+    },
+    {
+      "name": "a currency quoted against three",
+      "ecb": {
+        "CAD": "1.6000",
+        "DKK": "7.4600",
+        "NOK": "11.7000"
+      },
+      "securities": [
+        [
+          "NOK",
+          "TWD",
+          "3.00"
+        ],
+        [
+          "DKK",
+          "TWD",
+          "4.90"
+        ],
+        [
+          "CAD",
+          "TWD",
+          "23.10"
+        ]
+      ],
+      "from": "TWD",
+      "to": "EUR",
+      "rate": "0.02735678723078185698"
+    },
+    {
+      "name": "currencies of the same bucket",
+      "ecb": {
+        "CNY": "8.2700",
+        "THB": "36.9000"
+      },
+      "securities": [
+        [
+          "CNY",
+          "TWD",
+          "4.41"
+        ],
+        [
+          "THB",
+          "TWD",
+          "0.98"
+        ]
+      ],
+      "from": "TWD",
+      "to": "EUR",
+      "rate": "0.0276533377560422543"
+    },
+    {
+      "name": "currencies of the same bucket",
+      "ecb": {
+        "CNY": "8.2700",
+        "THB": "36.9000"
+      },
+      "securities": [
+        [
+          "THB",
+          "TWD",
+          "0.98"
+        ],
+        [
+          "CNY",
+          "TWD",
+          "4.41"
+        ]
+      ],
+      "from": "TWD",
+      "to": "EUR",
+      "rate": "0.0276533377560422543"
+    },
+    {
+      "name": "KWD/JPY with KWD/USD",
+      "ecb": {
+        "JPY": "183.50",
+        "USD": "1.1780"
+      },
+      "securities": [
+        [
+          "KWD",
+          "JPY",
+          "480.00"
+        ],
+        [
+          "KWD",
+          "USD",
+          "3.25"
+        ]
+      ],
+      "from": "KWD",
+      "to": "EUR",
+      "rate": "2.75891341245"
+    },
+    {
+      "name": "KWD/JPY with KWD/USD",
+      "ecb": {
+        "JPY": "183.50",
+        "USD": "1.1780"
+      },
+      "securities": [
+        [
+          "KWD",
+          "USD",
+          "3.25"
+        ],
+        [
+          "KWD",
+          "JPY",
+          "480.00"
+        ]
+      ],
+      "from": "KWD",
+      "to": "EUR",
+      "rate": "2.75891341245"
+    },
+    {
+      "name": "at the second step",
+      "ecb": {
+        "CHF": "0.9300",
+        "SEK": "11.2000"
+      },
+      "securities": [
+        [
+          "VND",
+          "TWD",
+          "0.0012"
+        ],
+        [
+          "TWD",
+          "CHF",
+          "0.0280"
+        ],
+        [
+          "TWD",
+          "SEK",
+          "0.3270"
+        ]
+      ],
+      "from": "VND",
+      "to": "EUR",
+      "rate": "0.00003503571429132"
+    },
+    {
+      "name": "at the second step",
+      "ecb": {
+        "CHF": "0.9300",
+        "SEK": "11.2000"
+      },
+      "securities": [
+        [
+          "TWD",
+          "SEK",
+          "0.3270"
+        ],
+        [
+          "TWD",
+          "CHF",
+          "0.0280"
+        ],
+        [
+          "VND",
+          "TWD",
+          "0.0012"
+        ]
+      ],
+      "from": "VND",
+      "to": "EUR",
+      "rate": "0.00003503571429132"
+    },
+    {
+      "name": "securities and the ECB",
+      "ecb": {
+        "HKD": "9.1650"
+      },
+      "securities": [
+        [
+          "EUR",
+          "CHF",
+          "0.93"
+        ],
+        [
+          "CHF",
+          "USD",
+          "1.27"
+        ],
+        [
+          "HKD",
+          "TWD",
+          "4.03"
+        ],
+        [
+          "USD",
+          "TWD",
+          "31.50"
+        ]
+      ],
+      "from": "EUR",
+      "to": "TWD",
+      "rate": "37.20465"
+    },
+    {
+      "name": "securities and the ECB",
+      "ecb": {
+        "HKD": "9.1650"
+      },
+      "securities": [
+        [
+          "USD",
+          "TWD",
+          "31.50"
+        ],
+        [
+          "HKD",
+          "TWD",
+          "4.03"
+        ],
+        [
+          "CHF",
+          "USD",
+          "1.27"
+        ],
+        [
+          "EUR",
+          "CHF",
+          "0.93"
+        ]
+      ],
+      "from": "EUR",
+      "to": "TWD",
+      "rate": "37.20465"
+    }
+  ]
+}
