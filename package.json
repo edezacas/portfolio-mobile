@@ -10,7 +10,7 @@
     "build": "vite build",
     "oracle": "oracle/run.sh",
     "test:desktop": "node oracle/verify-write.mjs",
-    "check": "run-p typecheck test build e2e",
+    "check": "npm run test && run-p typecheck build e2e",
     "e2e": "playwright test"
   },
   "dependencies": {

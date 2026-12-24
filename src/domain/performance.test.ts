@@ -153,12 +153,13 @@ describe('performance', () => {
     });
     const rates = createConverter({ USD: days.map((day) => ({ day, rate: '1.0834' })) }, 'EUR');
 
-    // the fastest of three runs, so that a busy machine does not fail it
+    // CPU time of this thread, and the fastest of up to three runs: a busy machine inflates it too
     let fastest = Infinity;
     for (let run = 0; run < 3 && fastest >= 1000; run++) {
-      const started = globalThis.performance.now();
+      const started = process.threadCpuUsage();
       performance(many, rates, DAY, days.at(-1)!);
-      fastest = Math.min(fastest, globalThis.performance.now() - started);
+      const { user, system } = process.threadCpuUsage(started);
+      fastest = Math.min(fastest, (user + system) / 1000);
     }
     expect(fastest).toBeLessThan(1000);
     // room for the three runs, so that slow code fails on the limit above
