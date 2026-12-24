@@ -1,0 +1,42 @@
+import type { PSecurity } from '../format/client_pb';
+import { divide } from './rates';
+
+export interface Price {
+  /** x1e8 */
+  value: bigint;
+  day: number;
+}
+
+export function historicPrices(security: PSecurity): Price[] {
+  return security.prices
+    .map((price) => ({ value: price.close, day: Number(price.date) }))
+    .sort((a, b) => a.day - b.day);
+}
+
+/** The price of a security on a day; cheap when asked for ascending days. */
+export function priceCursor(security: PSecurity): (day: number) => Price {
+  const prices = historicPrices(security);
+  const latest = security.latest && { value: security.latest.close, day: Number(security.latest.date) };
+  const last = prices.at(-1);
+  let index = 0;
+
+  return (day) => {
+    if (latest && (!last || (day >= latest.day && latest.day >= last.day))) return latest;
+    if (!last) return { value: 0n, day };
+    if (index > 0 && prices[index]!.day > day) index = 0;
+    while (index + 1 < prices.length && prices[index + 1]!.day <= day) index++;
+    return prices[index]!;
+  };
+}
+
+export function roundSignificant(value: bigint, digits: number): bigint {
+  const excess = (value < 0n ? -value : value).toString().length - digits;
+  if (excess <= 0) return value;
+  const unit = 10n ** BigInt(excess);
+  return divide(value, unit, 'up') * unit;
+}
+
+/** Cents of `shares` (x1e8) at `price` (x1e8), rounded in two steps like the desktop. */
+export function marketValue(shares: bigint, price: bigint): bigint {
+  return divide(roundSignificant(shares * price, 10), 10n ** 14n, 'up');
+}

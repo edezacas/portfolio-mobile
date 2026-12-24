@@ -1,31 +1,31 @@
 {
   "securities": [
     {
-      "uuid": "2c12b363-cf7d-4290-876d-149420aadc23",
+      "uuid": "00000000-0000-0000-0000-000000000001",
       "name": "ACME",
       "currency": "EUR"
     }
   ],
   "accounts": [
     {
-      "uuid": "043b4796-8a91-455c-9f50-a0e4674fefc6",
+      "uuid": "00000000-0000-0000-0000-000000000002",
       "name": "Cash",
       "currency": "EUR",
       "transactions": [
         {
-          "uuid": "c034cf41-5110-4999-a972-5d21740cdbe2",
+          "uuid": "00000000-0000-0000-0000-000000000005",
           "type": "BUY",
           "date": "2026-01-05T10:30",
           "currency": "EUR",
           "amount": 100500,
           "shares": 0,
-          "security": "2c12b363-cf7d-4290-876d-149420aadc23",
+          "security": "00000000-0000-0000-0000-000000000001",
           "units": [],
-          "crossUuid": "d803c05f-d5dc-4140-ac09-76cc9eb291c0",
-          "crossOwner": "7511088a-6d58-4e36-b6c3-6da46eaaa7d1"
+          "crossUuid": "00000000-0000-0000-0000-000000000006",
+          "crossOwner": "00000000-0000-0000-0000-000000000003"
         },
         {
-          "uuid": "dc9e8da0-31c6-49c9-b03f-25f52a5ac956",
+          "uuid": "00000000-0000-0000-0000-000000000004",
           "type": "DEPOSIT",
           "date": "2026-01-02T00:00",
           "currency": "EUR",
@@ -38,18 +38,18 @@
   ],
   "portfolios": [
     {
-      "uuid": "7511088a-6d58-4e36-b6c3-6da46eaaa7d1",
+      "uuid": "00000000-0000-0000-0000-000000000003",
       "name": "Broker",
       "currency": "EUR",
       "transactions": [
         {
-          "uuid": "d803c05f-d5dc-4140-ac09-76cc9eb291c0",
+          "uuid": "00000000-0000-0000-0000-000000000006",
           "type": "BUY",
           "date": "2026-01-05T10:30",
           "currency": "EUR",
           "amount": 100500,
           "shares": 1000000000,
-          "security": "2c12b363-cf7d-4290-876d-149420aadc23",
+          "security": "00000000-0000-0000-0000-000000000001",
           "units": [
             {
               "type": "FEE",
@@ -57,8 +57,8 @@
               "currency": "EUR"
             }
           ],
-          "crossUuid": "c034cf41-5110-4999-a972-5d21740cdbe2",
-          "crossOwner": "043b4796-8a91-455c-9f50-a0e4674fefc6"
+          "crossUuid": "00000000-0000-0000-0000-000000000005",
+          "crossOwner": "00000000-0000-0000-0000-000000000002"
         }
       ]
     }

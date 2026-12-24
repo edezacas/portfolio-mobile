@@ -1,17 +1,35 @@
 import com.google.gson.GsonBuilder;
 import java.io.File;
 import java.io.PrintStream;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import name.abuchen.portfolio.model.*;
+import name.abuchen.portfolio.money.CurrencyConverter;
+import name.abuchen.portfolio.money.ExchangeRate;
+import name.abuchen.portfolio.money.ExchangeRateTimeSeries;
 import name.abuchen.portfolio.money.Money;
+import name.abuchen.portfolio.money.impl.ChainedExchangeRateTimeSeries;
+import name.abuchen.portfolio.money.impl.ExchangeRateTimeSeriesImpl;
+import name.abuchen.portfolio.money.impl.FixedExchangeRateProvider;
+import name.abuchen.portfolio.money.impl.InverseExchangeRateTimeSeries;
+import name.abuchen.portfolio.snapshot.ClientSnapshot;
+import name.abuchen.portfolio.snapshot.PerformanceIndex;
+import name.abuchen.portfolio.snapshot.PortfolioSnapshot;
+import name.abuchen.portfolio.snapshot.SecurityPosition;
+import name.abuchen.portfolio.util.Interval;
 import org.eclipse.core.runtime.NullProgressMonitor;
 
 /** Writes and reads .portfolio files with the real Portfolio Performance core. */
@@ -35,11 +53,31 @@ public class Oracle
         save(client, new File(directory, "basic-aes128.portfolio"), SaveFlag.BINARY, SaveFlag.AES128);
         save(client, new File(directory, "basic-aes256.portfolio"), SaveFlag.BINARY, SaveFlag.AES256);
         save(client, new File(directory, "xml-encrypted.portfolio"), SaveFlag.XML, SaveFlag.AES256);
-        Files.writeString(Path.of(directory.getPath(), "basic.json"),
-                        dump(new File(directory, "basic-aes128.portfolio"), PASSWORD) + "\n");
+        write(directory, "basic.json", dump(new File(directory, "basic-aes128.portfolio"), PASSWORD));
+
+        Map<String, List<Object>> rates = new LinkedHashMap<>();
+        Map<String, ExchangeRateTimeSeries> series = new LinkedHashMap<>();
+        rates(rates, series, "USD", 10300, 37, 1400);
+        rates(rates, series, "GBP", 8300, 23, 500);
+        write(directory, "multi-rates.json", json(rates));
+
+        File multi = new File(directory, "multi.portfolio");
+        save(multiClient(), multi, SaveFlag.BINARY, SaveFlag.AES256);
+        Client loaded = ClientFactory.load(multi, PASSWORD.toCharArray(), new NullProgressMonitor());
+        write(directory, "multi.json", json(expected(loaded, new Converter(series, loaded.getBaseCurrency()))));
     }
 
-    private static Client basicClient()
+    private static void write(File directory, String name, String content) throws Exception
+    {
+        Files.writeString(Path.of(directory.getPath(), name), content + "\n");
+    }
+
+    private static String json(Object value)
+    {
+        return new GsonBuilder().setPrettyPrinting().create().toJson(value);
+    }
+
+    private static Client basicClient() throws Exception
     {
         Client client = new Client();
         client.setBaseCurrency("EUR");
@@ -71,7 +109,363 @@ public class Oracle
                         .addUnit(new Transaction.Unit(Transaction.Unit.Type.FEE, Money.of("EUR", 500)));
         purchase.insert();
 
+        fixUuids(client);
         return client;
+    }
+
+    /** Random UUIDs would make every run produce different fixtures. */
+    private static void fixUuids(Client client) throws Exception
+    {
+        List<Object> objects = new ArrayList<>();
+        objects.addAll(client.getSecurities());
+        objects.addAll(client.getAccounts());
+        objects.addAll(client.getPortfolios());
+        client.getAccounts().forEach(a -> objects.addAll(a.getTransactions()));
+        client.getPortfolios().forEach(p -> objects.addAll(p.getTransactions()));
+
+        for (int index = 0; index < objects.size(); index++)
+        {
+            Class<?> type = objects.get(index).getClass();
+            while (Arrays.stream(type.getDeclaredFields()).noneMatch(f -> f.getName().equals("uuid")))
+                type = type.getSuperclass();
+            var field = type.getDeclaredField("uuid");
+            field.setAccessible(true);
+            field.set(objects.get(index), String.format("00000000-0000-0000-0000-%012d", index + 1));
+        }
+    }
+
+    private static Client multiClient() throws Exception
+    {
+        Client client = new Client();
+        client.setBaseCurrency("EUR");
+
+        Security alpha = security(client, "Alpha SE", "EUR");
+        prices(alpha, date(1, 13), date(12, 19), 101_23456789L, 1_234567L);
+        Security beta = security(client, "Beta Inc", "USD");
+        prices(beta, date(1, 2), date(12, 12), 55_10203040L, 710203L);
+        beta.setLatest(new LatestSecurityPrice(date(12, 23), 63_98765432L));
+        Security gamma = security(client, "Gamma plc", "GBX");
+        prices(gamma, date(2, 3), date(12, 31), 1234_56780000L, 1_7654321L);
+        Security index = security(client, "Índice", null);
+        prices(index, date(1, 2), date(12, 19), 4321_12345678L, 4_1234567L);
+        Security late = security(client, "Delta NV", "EUR");
+        prices(late, date(5, 2), date(12, 31), 20_00000001L, 333333L);
+        Security unquoted = security(client, "Epsilon Corp", "USD");
+
+        Account eur = account(client, "Cuenta EUR", "EUR");
+        Account usd = account(client, "Cuenta USD", "USD");
+        account(client, "Cuenta vacía", "EUR");
+
+        Portfolio a = portfolio(client, "Broker A", eur);
+        Portfolio b = portfolio(client, "Broker B", usd);
+        portfolio(client, "Sin posiciones", eur);
+
+        cash(eur, date(1, 8), AccountTransaction.Type.DEPOSIT, 2000000);
+        cash(usd, date(1, 15), AccountTransaction.Type.DEPOSIT, 500000);
+        trade(a, eur, PortfolioTransaction.Type.BUY, date(1, 15), alpha, 12_34567891L, 126000, 590, null);
+        trade(b, usd, PortfolioTransaction.Type.BUY, date(2, 3), beta, 40_50000000L, 230000, 250, null);
+        trade(a, eur, PortfolioTransaction.Type.BUY, date(2, 10), beta, 15_25000000L, 80500, 500, "USD 0.9100");
+        trade(a, eur, PortfolioTransaction.Type.BUY, date(2, 17), gamma, 100_12345678L, 146000, 700, "GBX 0.0119");
+        trade(a, eur, PortfolioTransaction.Type.BUY, date(3, 3), late, 33_33333333L, 70000, 0, null);
+        transfer(eur, usd, date(3, 10), 100000, 108765);
+
+        PortfolioTransferEntry move = new PortfolioTransferEntry(a, b);
+        move.setDate(date(4, 7).atStartOfDay());
+        move.setSecurity(beta);
+        move.setShares(5_00000000L);
+        move.setCurrencyCode("USD");
+        move.setAmount(29000);
+        move.insert();
+
+        delivery(b, PortfolioTransaction.Type.DELIVERY_INBOUND, date(5, 5), alpha, 3_00000000L, 31000);
+        // Saturday: no price and no rate on the day itself
+        cash(eur, date(6, 14), AccountTransaction.Type.DEPOSIT, 500000);
+        trade(a, eur, PortfolioTransaction.Type.SELL, date(7, 1), alpha, 4_00000000L, 43000, 300, null);
+        delivery(b, PortfolioTransaction.Type.DELIVERY_OUTBOUND, date(7, 15), beta, 2_50000000L, 15000);
+
+        AccountTransaction dividend = cash(usd, date(8, 1), AccountTransaction.Type.DIVIDENDS, 4321);
+        dividend.setSecurity(beta);
+        dividend.addUnit(new Transaction.Unit(Transaction.Unit.Type.TAX, Money.of("USD", 765)));
+        cash(eur, date(8, 4), AccountTransaction.Type.INTEREST, 1234);
+        cash(eur, date(8, 5), AccountTransaction.Type.INTEREST_CHARGE, 234);
+        cash(eur, date(8, 6), AccountTransaction.Type.TAXES, 1500);
+        cash(eur, date(8, 7), AccountTransaction.Type.TAX_REFUND, 600);
+        cash(usd, date(8, 8), AccountTransaction.Type.FEES, 990);
+        cash(usd, date(8, 11), AccountTransaction.Type.FEES_REFUND, 190);
+        cash(eur, date(8, 15), AccountTransaction.Type.REMOVAL, 250000);
+        trade(b, eur, PortfolioTransaction.Type.BUY, date(9, 1), unquoted, 7_00000000L, 65000, 450, "USD 0.9200");
+
+        fixUuids(client);
+
+        var charts = client.getSettings().getConfigurationSet("PerformanceChartView-PICKER");
+        charts.add(chart("Sin referencias", series("Client-totals", true)));
+        charts.add(chart("Referencias", series("Client-totals", true), series("[b]Security" + beta.getUUID(), false),
+                        series("[b]Security00000000-0000-0000-0000-999999999999", true),
+                        series("[b]Security" + index.getUUID(), true)));
+        charts.add(chart("Otras", series("[b]Security" + alpha.getUUID(), true)));
+
+        return client;
+    }
+
+    private static LocalDate date(int month, int day)
+    {
+        return LocalDate.of(2025, month, day);
+    }
+
+    private static boolean isWeekend(LocalDate date)
+    {
+        return date.getDayOfWeek() == DayOfWeek.SATURDAY || date.getDayOfWeek() == DayOfWeek.SUNDAY;
+    }
+
+    private static Security security(Client client, String name, String currency)
+    {
+        Security security = new Security(name, currency);
+        client.addSecurity(security);
+        return security;
+    }
+
+    private static void prices(Security security, LocalDate from, LocalDate to, long base, long step)
+    {
+        int index = 0;
+        for (LocalDate date = from; !date.isAfter(to); date = date.plusDays(1))
+            if (!isWeekend(date))
+                security.addPrice(new SecurityPrice(date, base + (index++ * 7919L % 997) * step));
+    }
+
+    private static Account account(Client client, String name, String currency)
+    {
+        Account account = new Account(name);
+        account.setCurrencyCode(currency);
+        client.addAccount(account);
+        return account;
+    }
+
+    private static Portfolio portfolio(Client client, String name, Account reference)
+    {
+        Portfolio portfolio = new Portfolio(name);
+        portfolio.setReferenceAccount(reference);
+        client.addPortfolio(portfolio);
+        return portfolio;
+    }
+
+    private static AccountTransaction cash(Account account, LocalDate date, AccountTransaction.Type type, long amount)
+    {
+        AccountTransaction t = new AccountTransaction(date.atStartOfDay(), account.getCurrencyCode(), amount, null,
+                        type);
+        account.addTransaction(t);
+        return t;
+    }
+
+    /** @param forex "CUR rate" when the security currency differs from the account currency */
+    private static void trade(Portfolio portfolio, Account account, PortfolioTransaction.Type type, LocalDate date,
+                    Security security, long shares, long amount, long fee, String forex)
+    {
+        BuySellEntry entry = new BuySellEntry(portfolio, account);
+        entry.setType(type);
+        entry.setDate(date.atTime(10, 30));
+        entry.setSecurity(security);
+        entry.setShares(shares);
+        entry.setCurrencyCode(account.getCurrencyCode());
+        entry.setAmount(amount);
+        if (fee != 0)
+            entry.getPortfolioTransaction().addUnit(new Transaction.Unit(Transaction.Unit.Type.FEE,
+                            Money.of(account.getCurrencyCode(), fee)));
+        if (forex != null)
+        {
+            String[] parts = forex.split(" ");
+            BigDecimal rate = new BigDecimal(parts[1]);
+            long gross = type == PortfolioTransaction.Type.BUY ? amount - fee : amount + fee;
+            long foreign = BigDecimal.valueOf(gross).divide(rate, 0, RoundingMode.HALF_UP).longValue();
+            entry.getPortfolioTransaction().addUnit(new Transaction.Unit(Transaction.Unit.Type.GROSS_VALUE,
+                            Money.of(account.getCurrencyCode(), gross), Money.of(parts[0], foreign), rate));
+        }
+        entry.insert();
+    }
+
+    private static void transfer(Account from, Account to, LocalDate date, long amount, long received)
+    {
+        AccountTransferEntry entry = new AccountTransferEntry(from, to);
+        entry.setDate(date.atStartOfDay());
+        entry.setCurrencyCode(from.getCurrencyCode());
+        entry.setAmount(amount);
+        entry.getSourceTransaction().addUnit(new Transaction.Unit(Transaction.Unit.Type.GROSS_VALUE,
+                        Money.of(from.getCurrencyCode(), amount), Money.of(to.getCurrencyCode(), received),
+                        BigDecimal.valueOf(amount).divide(BigDecimal.valueOf(received), 10, RoundingMode.HALF_DOWN)));
+        entry.getTargetTransaction().setMonetaryAmount(Money.of(to.getCurrencyCode(), received));
+        entry.insert();
+    }
+
+    private static void delivery(Portfolio portfolio, PortfolioTransaction.Type type, LocalDate date,
+                    Security security, long shares, long amount)
+    {
+        portfolio.addTransaction(new PortfolioTransaction(date.atStartOfDay(), security.getCurrencyCode(), amount,
+                        security, shares, type, 0, 0));
+    }
+
+    private static String series(String id, boolean visible)
+    {
+        return id + ";#0000FF;SOLID;false;2;" + visible + ";#0000FF";
+    }
+
+    private static ConfigurationSet.Configuration chart(String name, String... series) throws Exception
+    {
+        var constructor = ConfigurationSet.Configuration.class.getDeclaredConstructor(String.class);
+        constructor.setAccessible(true);
+        ConfigurationSet.Configuration chart = constructor.newInstance("chart-" + name);
+        chart.setName(name);
+        chart.setData(String.join(",", series));
+        return chart;
+    }
+
+    private static void rates(Map<String, List<Object>> json, Map<String, ExchangeRateTimeSeries> series,
+                    String currency, long base, long step, long range)
+    {
+        ExchangeRateTimeSeriesImpl rates = new ExchangeRateTimeSeriesImpl(new FixedExchangeRateProvider(), "EUR",
+                        currency);
+        List<Object> list = new ArrayList<>();
+        int index = 0;
+        // starts after the first transactions, so that some days only have a later rate
+        for (LocalDate date = date(1, 20); !date.isAfter(date(12, 31)); date = date.plusDays(1))
+        {
+            if (isWeekend(date))
+                continue;
+            BigDecimal rate = BigDecimal.valueOf(base + index++ * step % range, 4);
+            rates.addRate(new ExchangeRate(date, rate));
+            Map<String, Object> entry = new LinkedHashMap<>();
+            entry.put("day", date.toEpochDay());
+            entry.put("rate", rate.toPlainString());
+            list.add(entry);
+        }
+        json.put(currency, list);
+        series.put(currency, rates);
+    }
+
+    /** The desktop's converter, fed with the given ECB series instead of the downloaded ones. */
+    private record Converter(Map<String, ExchangeRateTimeSeries> ecb, String term) implements CurrencyConverter
+    {
+        @Override
+        public String getTermCurrency()
+        {
+            return term;
+        }
+
+        @Override
+        public ExchangeRate getRate(LocalDate date, String currency)
+        {
+            if (currency.equals(term))
+                return new ExchangeRate(date, BigDecimal.ONE);
+
+            List<ExchangeRateTimeSeries> chain = new ArrayList<>();
+            String from = currency;
+            String to = term.equals("GBX") ? "GBP" : term;
+            if (from.equals("GBX"))
+            {
+                chain.add(pence());
+                from = "GBP";
+            }
+            if (!from.equals(to))
+            {
+                if (!from.equals("EUR"))
+                    chain.add(new InverseExchangeRateTimeSeries(ecb.get(from)));
+                if (!to.equals("EUR"))
+                    chain.add(ecb.get(to));
+            }
+            if (term.equals("GBX"))
+                chain.add(new InverseExchangeRateTimeSeries(pence()));
+
+            return new ChainedExchangeRateTimeSeries(chain.toArray(ExchangeRateTimeSeries[]::new)).lookupRate(date)
+                            .orElseThrow();
+        }
+
+        private static ExchangeRateTimeSeries pence()
+        {
+            return new FixedExchangeRateProvider().getAvailableTimeSeries(new Client()).stream()
+                            .filter(s -> s.getBaseCurrency().equals("GBX")).findAny().orElseThrow();
+        }
+
+        @Override
+        public CurrencyConverter with(String currency)
+        {
+            return new Converter(ecb, currency);
+        }
+    }
+
+    private static Map<String, Object> expected(Client client, CurrencyConverter converter)
+    {
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("holdings", List.of(holdings(client, converter, date(9, 20)),
+                        holdings(client, converter, date(12, 24))));
+        List<Security> benchmarks = client.getSecurities().stream()
+                        .filter(s -> List.of("Índice", "Beta Inc", "Delta NV").contains(s.getName())).toList();
+        result.put("intervals", List.of(interval(client, converter, date(1, 1), date(12, 31), benchmarks),
+                        interval(client, converter, date(4, 1), date(10, 31), benchmarks),
+                        interval(client, converter, date(6, 13), date(6, 20), benchmarks)));
+        return result;
+    }
+
+    private static Map<String, Object> holdings(Client client, CurrencyConverter converter, LocalDate date)
+    {
+        ClientSnapshot snapshot = ClientSnapshot.create(client, converter, date);
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("day", date.toEpochDay());
+        result.put("portfolios", snapshot.getPortfolios().stream().filter(p -> !p.getPositions().isEmpty())
+                        .map(p -> portfolioHoldings(p, converter, date)).toList());
+        result.put("accounts", snapshot.getAccounts().stream()
+                        .filter(a -> a.getUnconvertedFunds().getAmount() != 0).map(a -> {
+                            Map<String, Object> map = new LinkedHashMap<>();
+                            map.put("uuid", a.getAccount().getUUID());
+                            map.put("balance", a.getUnconvertedFunds().getAmount());
+                            map.put("baseValue", a.getFunds().getAmount());
+                            return map;
+                        }).toList());
+        result.put("total", snapshot.getMonetaryAssets().getAmount());
+        return result;
+    }
+
+    private static Map<String, Object> portfolioHoldings(PortfolioSnapshot portfolio, CurrencyConverter converter,
+                    LocalDate date)
+    {
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("uuid", portfolio.getPortfolio().getUUID());
+        // the desktop core returns positions in hash order
+        result.put("positions", portfolio.getPositions().stream()
+                        .sorted(Comparator.comparing((SecurityPosition p) -> p.getSecurity().getUUID())).map(p -> {
+                            Map<String, Object> map = new LinkedHashMap<>();
+                            map.put("uuid", p.getSecurity().getUUID());
+                            map.put("shares", p.getShares());
+                            map.put("price", p.getPrice().getValue());
+                            map.put("priceDay", p.getPrice().getDate().toEpochDay());
+                            map.put("value", p.calculateValue().getAmount());
+                            map.put("baseValue", converter.convert(date, p.calculateValue()).getAmount());
+                            return map;
+                        }).toList());
+        result.put("subtotal", portfolio.getValue().getAmount());
+        return result;
+    }
+
+    private static Map<String, Object> interval(Client client, CurrencyConverter converter, LocalDate start,
+                    LocalDate end, List<Security> benchmarks)
+    {
+        PerformanceIndex index = PerformanceIndex.forClient(client, converter, Interval.of(start, end),
+                        new ArrayList<>());
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("start", start.toEpochDay());
+        result.put("end", end.toEpochDay());
+        result.put("days", Arrays.stream(index.getDates()).map(LocalDate::toEpochDay).toList());
+        result.put("totals", index.getTotals());
+        result.put("accumulated", index.getAccumulatedPercentage());
+        result.put("cash", index.calculateDelta());
+        Map<String, Object> series = new LinkedHashMap<>();
+        for (Security security : benchmarks)
+        {
+            PerformanceIndex benchmark = PerformanceIndex.forSecurity(index, security);
+            Map<String, Object> map = new LinkedHashMap<>();
+            map.put("days", Arrays.stream(benchmark.getDates()).map(LocalDate::toEpochDay).toList());
+            map.put("accumulated", benchmark.getAccumulatedPercentage());
+            series.put(security.getUUID(), map);
+        }
+        result.put("benchmarks", series);
+        return result;
     }
 
     private static void save(Client client, File file, SaveFlag format, SaveFlag keyLength) throws Exception
