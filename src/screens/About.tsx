@@ -1,3 +1,4 @@
+import { version } from '../../package.json';
 import { LegalNotice } from '../ui/LegalNotice';
 
 export function About({ onClose }: { onClose: () => void }) {
@@ -9,7 +10,11 @@ export function About({ onClose }: { onClose: () => void }) {
           Cerrar
         </button>
       </header>
-      <p>Portfolio móvil</p>
+      <p>
+        Portfolio móvil
+        <br />
+        <span className="secondary">Versión {version}</span>
+      </p>
       <LegalNotice />
     </main>
   );

@@ -5,6 +5,7 @@ import { act, cleanup, render, screen, waitFor, within } from '@testing-library/
 import userEvent from '@testing-library/user-event';
 import { StrictMode } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { version } from '../package.json';
 import { App } from './App';
 import { PClientSchema, PTransaction_Type as Type, type PClient } from './format/client_pb';
 import {
@@ -174,6 +175,7 @@ describe('legal notice', () => {
     await click('Cerrar');
     await menu('Acerca de');
     await screen.findByRole('heading', { name: 'Acerca de' });
+    screen.getByText(`Versión ${version}`);
     await notice();
     expect(screen.queryByLabelText('Participaciones')).toBeNull();
 
