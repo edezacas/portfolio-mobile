@@ -144,7 +144,9 @@ autores. No usa su marca ni su icono.
 
 Se distribuye bajo la [Eclipse Public License 1.0](LICENSE), la misma de Portfolio Performance, porque parte de su
 código: `src/format/client.proto` es una copia, `src/format/client_pb.ts` se genera a partir de ella, y los cálculos
-siguen los del escritorio. Ese código es © Andreas Buchen y colaboradores.
+siguen los del escritorio. Ese código es © Andreas Buchen y colaboradores; el resto, © 2026 Eduard Deza.
 
 Quien la publique en una web abierta la está distribuyendo: tiene que decir ahí cómo conseguir el código fuente. El
-aviso de la aplicación no lo dice, porque este repositorio es privado.
+aviso de la aplicación enlaza a este repositorio; si la modificas, cambia ese enlace por el de tu versión
+(`src/ui/LegalNotice.tsx`). También tiene que incluir los avisos de licencia de las librerías que lleva dentro, como
+React.

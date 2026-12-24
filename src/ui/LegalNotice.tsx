@@ -6,6 +6,10 @@ export function LegalNotice() {
       <a href="https://www.eclipse.org/legal/epl-v10.html" target="_blank" rel="noreferrer">
         Eclipse Public License 1.0
       </a>
+      .{' '}
+      <a href="https://github.com/edezacas/portfolio-mobile" target="_blank" rel="noreferrer">
+        Código fuente
+      </a>
       .
     </p>
   );

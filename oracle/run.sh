@@ -5,7 +5,7 @@
 set -eu
 
 repo=$(cd "$(dirname "$0")/.." && pwd)
-plugins=${PORTFOLIO_HOME:-/home/edezacas/portfolio/plugins}
+plugins=${PORTFOLIO_HOME:-$HOME/portfolio/plugins}
 mount=
 
 if [ "${1:-}" = dump ] && [ $# -eq 3 ]; then

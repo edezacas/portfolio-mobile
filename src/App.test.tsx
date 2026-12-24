@@ -151,6 +151,8 @@ describe('legal notice', () => {
     await see(/no oficial, sin relación con Portfolio Performance/);
     const licence = screen.getByRole('link', { name: 'Eclipse Public License 1.0' });
     expect(licence.getAttribute('href')).toBe('https://www.eclipse.org/legal/epl-v10.html');
+    const source = screen.getByRole('link', { name: 'Código fuente' });
+    expect(source.getAttribute('href')).toBe('https://github.com/edezacas/portfolio-mobile');
   };
 
   it('is shown before connecting', async () => {
