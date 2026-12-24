@@ -1,4 +1,4 @@
-// `npm test` runs this file alone, after the others: a CPU time limit is not met next to them.
+// `pnpm test` runs this file alone, after the others: a CPU time limit is not met next to them.
 import { create, type MessageInitShape } from '@bufbuild/protobuf';
 import { timestampFromDate } from '@bufbuild/protobuf/wkt';
 import { expect, it } from 'vitest';

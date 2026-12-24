@@ -1,5 +1,5 @@
 // Appends movements to a fixture with the app's code and checks that the desktop core reads them back:
-//   npm run test:desktop   (needs docker)
+//   pnpm test:desktop   (needs docker)
 import { deepStrictEqual } from 'node:assert';
 import { execFile } from 'node:child_process';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';

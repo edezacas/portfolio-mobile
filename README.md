@@ -44,11 +44,11 @@ el movimiento añadido en el móvil se pierde. Al volver a abrirlo en el escrito
 
 ## Probarla
 
-Hace falta Node.js.
+Hacen falta Node.js y [pnpm](https://pnpm.io/es/installation).
 
 ```sh
-npm ci
-npm run dev
+pnpm install
+pnpm dev
 ```
 
 Abre `http://localhost:5173/`.
@@ -56,14 +56,14 @@ Abre `http://localhost:5173/`.
 ## Construirla y publicarla
 
 ```sh
-npm run build
+pnpm build
 ```
 
 Copia el contenido de `dist/` en cualquier alojamiento de ficheros estáticos **con HTTPS**. Si no se sirve desde
 la raíz del dominio, indica la ruta, con sus dos barras:
 
 ```sh
-VITE_BASE=/portfolio/ npm run build
+VITE_BASE=/portfolio/ pnpm build
 ```
 
 La App key queda escrita en los ficheros construidos: identifica a la aplicación, no da acceso a tu Dropbox.
@@ -89,11 +89,11 @@ Dropbox guarda el historial: en [dropbox.com](https://www.dropbox.com), busca el
 ## Comprobaciones
 
 ```sh
-npx playwright install chromium   # solo la primera vez
-npm run check                     # tipos, pruebas, build y la prueba de extremo a extremo
-npm run test:desktop              # el núcleo del escritorio lee lo que escribe la aplicación
-npm run oracle -- fixtures        # regenera los datos de prueba con el núcleo del escritorio
-npm run oracle -- dump <fichero> <contraseña>
+pnpm exec playwright install chromium  # solo la primera vez
+pnpm check                             # tipos, pruebas, build y la prueba de extremo a extremo
+pnpm test:desktop                      # el núcleo del escritorio lee lo que escribe la aplicación
+pnpm oracle fixtures                   # regenera los datos de prueba con el núcleo del escritorio
+pnpm oracle dump <fichero> <contraseña>
 ```
 
 `test:desktop` y `oracle` necesitan Docker y el escritorio instalado (`PORTFOLIO_HOME` indica su carpeta

@@ -1,1 +1,1 @@
-{"gate":[{"name":"check","run":"npm run check"}]}
+{"gate":[{"name":"check","run":"pnpm run check"}]}
