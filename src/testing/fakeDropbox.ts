@@ -13,6 +13,8 @@ export interface Call {
   /** the Dropbox path or cursor the request is about */
   path: string;
   body: string;
+  /** what an upload sends */
+  bytes?: Uint8Array;
 }
 
 /** Leaves the app as after connecting to Dropbox and choosing these files. */
@@ -38,13 +40,23 @@ export function fakeDropbox(files: Record<string, Uint8Array>) {
     calls: [] as Call[],
     intercept: undefined as ((call: Call) => Response | undefined | Promise<Response | undefined>) | undefined,
     downloads: (path: string) => fake.calls.filter((call) => call.url.endsWith('/download') && call.path === path),
+    uploads: () => fake.calls.filter((call) => call.url.endsWith('/upload')),
+  };
+
+  // every content put into `files` is a new revision, also when a test does it
+  const revisions = new WeakMap<Uint8Array, string>();
+  let lastRevision = 0;
+  const rev = (bytes: Uint8Array) => {
+    if (!revisions.has(bytes)) revisions.set(bytes, String(++lastRevision));
+    return revisions.get(bytes)!;
   };
 
   vi.stubGlobal('fetch', async (url: string, init: RequestInit = {}) => {
     const header = (init.headers as Record<string, string> | undefined)?.['Dropbox-API-Arg'];
-    const body = String(init.body ?? '');
+    const sent = init.body instanceof Uint8Array ? init.body : undefined;
+    const body = sent ? '' : String(init.body ?? '');
     const path: string = header ? JSON.parse(header).path : body.startsWith('{') ? JSON.parse(body).path : '';
-    const call = { url, path, body };
+    const call = { url, path, body, bytes: sent };
     fake.calls.push(call);
     // what Dropbox held when the request arrived, however late the answer
     const bytes = files[path];
@@ -56,7 +68,16 @@ export function fakeDropbox(files: Record<string, Uint8Array>) {
     if (url.endsWith('/list_folder')) return Response.json({ entries: list(path), has_more: false });
     if (url.endsWith('/files/download')) {
       if (!bytes) return Response.json({ error_summary: 'path/not_found/.' }, { status: 409 });
-      return new Response(bytes as Uint8Array<ArrayBuffer>, { headers: { 'Dropbox-API-Result': '{"rev":"1"}' } });
+      const result = JSON.stringify({ rev: rev(bytes) });
+      return new Response(bytes as Uint8Array<ArrayBuffer>, { headers: { 'Dropbox-API-Result': result } });
+    }
+    if (url.endsWith('/files/upload')) {
+      const current = files[path];
+      if (!current || rev(current) !== JSON.parse(header!).mode.update) {
+        return Response.json({ error_summary: 'path/conflict/file/.' }, { status: 409 });
+      }
+      files[path] = sent!;
+      return Response.json({ rev: rev(sent!) });
     }
     if (url.startsWith('https://data-api.ecb.europa.eu/')) {
       const currencies = /\/D\.(.+)\.EUR\./.exec(url)![1]!.split('+');

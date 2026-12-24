@@ -483,6 +483,7 @@ describe('disconnecting', () => {
   it('forgets the token, the chosen files and the open files', async () => {
     const fake = fakeDropbox(two());
     chosen(BASIC);
+    localStorage.setItem(`portfolio.benchmarks:${BASIC}`, '[]');
     open();
     await unlock(PASSWORD);
     await total();

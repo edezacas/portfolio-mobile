@@ -10,7 +10,8 @@
     "build": "vite build",
     "oracle": "oracle/run.sh",
     "test:desktop": "node oracle/verify-write.mjs",
-    "check": "run-p typecheck test build"
+    "check": "run-p typecheck test build e2e",
+    "e2e": "playwright test"
   },
   "dependencies": {
     "@bufbuild/protobuf": "^2.17.0",
@@ -30,6 +31,7 @@
     "npm-run-all2": "^9.1.0",
     "typescript": "^7.1.2",
     "vite": "^8.4.6",
+    "vite-plugin-pwa": "^2.0.0",
     "vitest": "^5.1.2"
   }
 }

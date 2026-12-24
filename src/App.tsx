@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ComponentType } from 'react';
 import type { Period } from './domain/period';
 import { createAuth, type Auth } from './dropbox/auth';
 import { createDropbox } from './dropbox/files';
+import { AddMovement } from './screens/AddMovement';
 import { CompareScreen } from './screens/Compare';
 import { Connect } from './screens/Connect';
 import { FileChooser, type ChosenFile } from './screens/FileChooser';
@@ -17,6 +18,7 @@ const SCREENS: { label: string; Screen: ComponentType<ScreenProps> }[] = [
   { label: 'Cartera', Screen: Holdings },
   { label: 'Rendimiento', Screen: PerformanceScreen },
   { label: 'Comparar', Screen: CompareScreen },
+  { label: 'Añadir', Screen: AddMovement },
 ];
 
 export function App() {
@@ -50,6 +52,19 @@ function Session({ appKey }: { appKey: string }) {
     onError: checkConnection,
   });
 
+  /** Forgets everything about the files, also their paths in what the screens have stored. */
+  function signOut() {
+    localStorage.removeItem(FILES_KEY);
+    for (const key of Object.keys(localStorage)) {
+      if (key.startsWith('portfolio.benchmarks:')) localStorage.removeItem(key);
+    }
+    portfolios.forgetDrafts();
+    setFiles([]);
+    setActive(undefined);
+    setChoosing(false);
+    disconnect();
+  }
+
   if (connected === undefined) return <p role="status">Conectando con Dropbox…</p>;
   if (!connected) return <Connect error={error} onConnect={connect} />;
 
@@ -60,6 +75,7 @@ function Session({ appKey }: { appKey: string }) {
         chosen={files}
         onError={checkConnection}
         onCancel={files.length ? () => setChoosing(false) : undefined}
+        onDisconnect={signOut}
         onChoose={(chosen) => {
           localStorage.setItem(FILES_KEY, JSON.stringify(chosen));
           setFiles(chosen);
@@ -107,17 +123,7 @@ function Session({ appKey }: { appKey: string }) {
             <button type="button" onClick={() => choose(() => setChoosing(true))}>
               Cambiar ficheros
             </button>
-            <button
-              type="button"
-              onClick={() =>
-                choose(() => {
-                  localStorage.removeItem(FILES_KEY);
-                  setFiles([]);
-                  setActive(undefined);
-                  disconnect();
-                })
-              }
-            >
+            <button type="button" onClick={() => choose(signOut)}>
               Desconectar Dropbox
             </button>
           </div>

@@ -1,3 +1,5 @@
+import type { Rate } from '../domain/rates';
+
 const LOCALE = 'es-ES';
 const DAY_MS = 86_400_000;
 
@@ -45,5 +47,13 @@ export const formatSignedMoney = (cents: bigint, currency: string, decimals = 2)
   }).format(decimal(cents, 2));
 
 export const formatDay = (epochDay: number) => date.format(epochDay * DAY_MS);
+
+/** A number as the decimal fields take it: comma, no grouping and no trailing zeros. */
+export function formatInput({ unscaled, scale }: Rate) {
+  const digits = unscaled.toString().padStart(scale + 1, '0');
+  const integer = digits.slice(0, digits.length - scale);
+  const fraction = digits.slice(digits.length - scale).replace(/0+$/, '');
+  return fraction ? `${integer},${fraction}` : integer;
+}
 
 export const todayDay = (now = new Date()) => Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) / DAY_MS;

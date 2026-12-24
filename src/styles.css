@@ -5,6 +5,7 @@
   --secondary: #666666;
   --accent: #257de0;
   --error: #c62828;
+  --warning: #9a5b00;
   --line: #e2e2e2;
   --series-1: #257de0;
   --series-2: #f47230;
@@ -25,6 +26,7 @@
     --secondary: #9c9c9c;
     --accent: #338ced;
     --error: #ff7b72;
+    --warning: #e3a008;
     --line: #2e2e2e;
     --series-1: #338ced;
     --series-2: #e76624;
@@ -196,6 +198,9 @@ button:disabled {
 
 .bottom button {
   flex: 1;
+  min-width: 0;
+  padding: 0 2px;
+  font-size: 0.85rem;
   color: var(--secondary);
 }
 
@@ -330,6 +335,10 @@ button.entry {
 
 .footer button {
   width: 100%;
+}
+
+.footer button + button {
+  margin-top: 8px;
 }
 
 .unlock,
@@ -484,7 +493,9 @@ button.entry {
   min-height: 28px;
 }
 
-.panel > input {
+.panel > input,
+.movement label > input:not([type='radio']),
+.movement select {
   width: 100%;
   min-height: 44px;
   padding: 0 12px;
@@ -497,4 +508,84 @@ button.entry {
   max-height: 40dvh;
   margin: 8px -12px -12px;
   overflow-y: auto;
+}
+
+.movement {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.movement p,
+.movement h2 {
+  margin: 0;
+}
+
+.movement > label,
+.movement label > input,
+.movement select {
+  display: block;
+  width: 100%;
+  min-width: 0;
+}
+
+.movement label > input:not([type='radio']),
+.movement select {
+  margin-top: 4px;
+  background: var(--surface);
+}
+
+.choice,
+.actions {
+  display: flex;
+  gap: 8px;
+}
+
+.choice label,
+.actions button {
+  flex: 1;
+}
+
+.choice label {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.choice label:has(:checked) {
+  border-color: var(--accent);
+  font-weight: 600;
+}
+
+.movement .choice input {
+  width: auto;
+  accent-color: var(--accent);
+}
+
+.warning {
+  color: var(--warning);
+}
+
+.rows {
+  margin: 0;
+  padding: 4px 12px;
+}
+
+.rows div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 0;
+}
+
+.rows dd {
+  margin: 0;
+  min-width: 0;
+  text-align: right;
+  overflow-wrap: anywhere;
 }

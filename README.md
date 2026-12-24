@@ -1,0 +1,123 @@
+# Portfolio móvil
+
+Aplicación web instalable para el móvil, compañera simplificada del escritorio
+[Portfolio Performance](https://www.portfolio-performance.info/) 0.91. Lee y escribe tus ficheros `.portfolio`
+de Dropbox. No tiene servidor: todo ocurre en el navegador.
+
+## Qué hace y qué no
+
+Hace:
+
+- Abre los ficheros `.portfolio` que elijas en tu Dropbox, cada uno con su contraseña.
+- **Cartera**: posiciones, saldos de las cuentas y total.
+- **Rendimiento**: rentabilidad y ganancia por periodo.
+- **Comparar**: la cartera frente a otros valores del fichero.
+- **Añadir**: una compra o una venta, que se guarda en el propio fichero.
+
+No hace:
+
+- No crea valores, cuentas ni carteras, ni edita o borra movimientos.
+- No registra dividendos, ingresos, traspasos ni otros tipos de movimiento.
+- No descarga cotizaciones: usa las que el escritorio guardó en el fichero.
+
+**Antes de guardar un movimiento, cierra el fichero en el escritorio.** Si lo tienes abierto y lo guardas allí,
+el movimiento añadido en el móvil se pierde. Al volver a abrirlo en el escritorio, el movimiento aparece.
+
+## Crear la aplicación de Dropbox (una sola vez)
+
+1. Entra en la [App Console de Dropbox](https://www.dropbox.com/developers/apps) y pulsa **Create app**.
+2. Elige **Scoped access** y después **Full Dropbox**. Ponle un nombre.
+3. En la pestaña **Permissions** marca estos tres y pulsa **Submit**:
+   - `files.metadata.read`
+   - `files.content.read`
+   - `files.content.write`
+4. En la pestaña **Settings**, en **OAuth 2 → Redirect URIs**, añade, con la barra final:
+   - la dirección definitiva de la aplicación, por ejemplo `https://ejemplo.org/portfolio/`
+   - `http://localhost:5173/` para probarla en el ordenador
+5. Copia la **App key** (no hace falta el *App secret*) en el fichero `.env.local`:
+
+   ```sh
+   cp .env.example .env.local
+   # VITE_DROPBOX_APP_KEY=tu_app_key
+   ```
+
+## Probarla
+
+Hace falta Node.js.
+
+```sh
+npm ci
+npm run dev
+```
+
+Abre `http://localhost:5173/`.
+
+## Construirla y publicarla
+
+```sh
+npm run build
+```
+
+Copia el contenido de `dist/` en cualquier alojamiento de ficheros estáticos **con HTTPS**. Si no se sirve desde
+la raíz del dominio, indica la ruta, con sus dos barras:
+
+```sh
+VITE_BASE=/portfolio/ npm run build
+```
+
+La App key queda escrita en los ficheros construidos: identifica a la aplicación, no da acceso a tu Dropbox.
+
+En el móvil no sirve abrir `http://<IP del ordenador>:5173`: el navegador solo permite el cifrado que necesita la
+aplicación en HTTPS (o en `localhost`).
+
+## Instalarla en el móvil
+
+Abre la dirección HTTPS y:
+
+- **Android (Chrome)**: menú ⋮ → **Instalar aplicación** (o **Añadir a pantalla de inicio**).
+- **iPhone (Safari)**: botón compartir → **Añadir a pantalla de inicio**.
+
+Las versiones nuevas se descargan solas y se aplican la siguiente vez que abres la aplicación (hay que cerrarla
+del todo).
+
+## Recuperar una versión anterior de un fichero
+
+Dropbox guarda el historial: en [dropbox.com](https://www.dropbox.com), busca el fichero, abre su menú **···** →
+**Historial de versiones** y restaura la que quieras. El tiempo que se conservan depende de tu plan.
+
+## Comprobaciones
+
+```sh
+npx playwright install chromium   # solo la primera vez
+npm run check                     # tipos, pruebas, build y la prueba de extremo a extremo
+npm run test:desktop              # el núcleo del escritorio lee lo que escribe la aplicación
+npm run oracle -- fixtures        # regenera los datos de prueba con el núcleo del escritorio
+npm run oracle -- dump <fichero> <contraseña>
+```
+
+`test:desktop` y `oracle` necesitan Docker y el escritorio instalado (`PORTFOLIO_HOME` indica su carpeta
+`plugins`).
+
+## Decisiones
+
+- **PWA sin servidor**: no hay nada que mantener ni nadie más por quien pasen tus datos.
+- **Acceso a todo Dropbox, no a una carpeta de la aplicación**: los ficheros se quedan donde están. A cambio, el
+  token guardado en el móvil podría llegar a todo tu Dropbox; puedes revocarlo con «Desconectar Dropbox» o en
+  dropbox.com → Configuración → Aplicaciones conectadas.
+- **Se guarda en el fichero real, añadiendo al final y comprobando la revisión**: lo que ya había no se reescribe,
+  y si Dropbox tiene una versión más nueva se recarga y se vuelve a añadir en lugar de pisarla.
+- **Precios del fichero**: las cifras coinciden con las que muestra el escritorio.
+- **Contraseñas solo en memoria**: no quedan en el móvil; se piden otra vez al abrir.
+- **Las fórmulas del escritorio como referencia, comprobadas con su propio núcleo**: así las dos aplicaciones
+  dan los mismos números.
+
+## Límites
+
+- Solo ficheros binarios cifrados. Los cifrados en XML hay que guardarlos como binario con AES-256 en el
+  escritorio.
+- Los valores nuevos se crean en el escritorio.
+- Los tipos de cambio son siempre los del BCE, aunque el escritorio también puede usar tipos guardados como
+  valores en el fichero.
+- Los ficheros no se suman entre sí.
+- Lo que estés rellenando vive en memoria: se pierde si cierras o recargas la aplicación, también al volver a
+  conectar con Dropbox cuando la sesión ha caducado.

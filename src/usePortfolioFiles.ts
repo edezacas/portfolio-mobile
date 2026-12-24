@@ -5,6 +5,7 @@ import type { Period } from './domain/period';
 import { createConverter, requiredCurrencies, type Converter } from './domain/rates';
 import { DropboxError, type Dropbox } from './dropbox/files';
 import type { PClient } from './format/client_pb';
+import type { Draft } from './screens/AddMovement';
 import { openPortfolioFile, PortfolioFileError, type PortfolioFile } from './format/portfolioFile';
 import { todayDay } from './ui/formatters';
 
@@ -26,6 +27,11 @@ export interface OpenFile {
   reload(): void;
   /** Shows a newer version of the file, for instance the one just saved. */
   replace(file: PortfolioFile): void;
+  /** the movement being added, kept in memory while the file or the screen changes */
+  draft: Draft | undefined;
+  setDraft(change: (draft: Draft | undefined) => Draft | undefined): void;
+  /** for the screens' own requests to Dropbox */
+  reportError(error: unknown): void;
 }
 
 /** What every screen of the bottom navigation gets. */
@@ -43,6 +49,8 @@ interface Slot {
   bytes?: Uint8Array;
   password?: string;
   locked?: boolean;
+  /** what the shown rates cover: the currencies from `from` (epoch day) on */
+  rates?: { converter: Converter; currencies: string[]; from: number };
 }
 
 const FILE_ERRORS: Record<PortfolioFileError['reason'], string> = {
@@ -75,6 +83,8 @@ export function usePortfolioFiles({
 }) {
   const [states, setStates] = useState<Record<string, FileState>>({});
   const slots = useRef(new Map<string, Slot>());
+  // apart from the slots: a movement outlives its file being closed, for instance when the session expires
+  const [drafts, setDrafts] = useState<Record<string, Draft | undefined>>({});
 
   const patch = (path: string, change: Partial<FileState>) =>
     setStates((all) => ({ ...all, [path]: { ...(all[path] ?? { loading: false }), ...change } }));
@@ -85,15 +95,32 @@ export function usePortfolioFiles({
     return () => slots.current.get(path) === slot && slot.ticket === ticket;
   }
 
-  async function show(path: string, latest: () => boolean, file: PortfolioFile) {
-    patch(path, { loading: true, needsPassword: false, error: undefined });
+  /** With `reuse`, the rates already loaded serve as long as they cover the new content. */
+  async function show(path: string, latest: () => boolean, file: PortfolioFile, reuse = false) {
+    const slot = slots.current.get(path)!;
+    const { client } = file;
+    const currencies = requiredCurrencies(client);
+    const from = firstTransactionDay(client) ?? todayDay();
+    const old = reuse ? slot.rates : undefined;
+    const usable =
+      old &&
+      old.converter.termCurrency === client.baseCurrency &&
+      currencies.every((currency) => old.currencies.includes(currency));
+    const done = (converter: Converter) => patch(path, { loading: false, data: { client, converter } });
+    patch(path, { needsPassword: false, error: undefined });
+    if (usable && from >= old.from) return done(old.converter);
+
+    patch(path, { loading: true });
     try {
-      const { client } = file;
-      const rates = await fetchEcbRates(requiredCurrencies(client), firstTransactionDay(client) ?? todayDay());
-      const converter = createConverter(rates, client.baseCurrency);
-      if (latest()) patch(path, { loading: false, data: { client, converter } });
+      const converter = createConverter(await fetchEcbRates(currencies, from), client.baseCurrency);
+      if (!latest()) return;
+      slot.rates = { converter, currencies, from };
+      done(converter);
     } catch (error) {
-      if (latest()) patch(path, { loading: false, error: message(error) });
+      if (!latest()) return;
+      // older rates value the first days worse, but hiding what has just been saved is worse still
+      if (usable) done(old.converter);
+      else patch(path, { loading: false, error: message(error) });
     }
   }
 
@@ -193,6 +220,8 @@ export function usePortfolioFiles({
 
     reload: (path: string) => void load(path),
 
+    forgetDrafts: () => setDrafts({}),
+
     open(path: string): OpenFile | undefined {
       const data = states[path]?.data;
       if (!data) return undefined;
@@ -204,8 +233,11 @@ export function usePortfolioFiles({
         reload: () => void load(path),
         replace(file) {
           const slot = slots.current.get(path);
-          if (slot) void show(path, start(path, slot), file);
+          if (slot) void show(path, start(path, slot), file, true);
         },
+        draft: drafts[path],
+        setDraft: (change) => setDrafts((all) => ({ ...all, [path]: change(all[path]) })),
+        reportError: onError,
       };
     },
   };

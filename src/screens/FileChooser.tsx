@@ -11,12 +11,14 @@ export function FileChooser({
   chosen,
   onChoose,
   onCancel,
+  onDisconnect,
   onError,
 }: {
   dropbox: Dropbox;
   chosen: ChosenFile[];
   onChoose: (files: ChosenFile[]) => void;
   onCancel?: () => void;
+  onDisconnect: () => void;
   onError: (error: unknown) => void;
 }) {
   const [folder, setFolder] = useState('');
@@ -104,6 +106,9 @@ export function FileChooser({
           onClick={() => onChoose([...selected.values()])}
         >
           Usar {selected.size} {selected.size === 1 ? 'fichero' : 'ficheros'}
+        </button>
+        <button type="button" onClick={onDisconnect}>
+          Desconectar Dropbox
         </button>
       </footer>
     </main>

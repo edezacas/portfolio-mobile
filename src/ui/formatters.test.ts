@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatDay, formatMoney, formatPercent, formatPrice, formatShares, formatSignedMoney, todayDay } from './formatters';
+import { formatDay, formatInput, formatMoney, formatPercent, formatPrice, formatShares, formatSignedMoney, todayDay } from './formatters';
 
 const plain = (text: string) => text.replace(/\s/g, ' ');
 
@@ -35,6 +35,17 @@ describe('formatters', () => {
       '-160,59 €',
       '0,00 €',
     ]);
+  });
+
+  it('writes a number as it can be typed back, without grouping or trailing zeros', () => {
+    expect(
+      [
+        { unscaled: 10185185139n, scale: 8 },
+        { unscaled: 1000000000000n, scale: 8 },
+        { unscaled: 5n, scale: 2 },
+        { unscaled: 12n, scale: 0 },
+      ].map(formatInput),
+    ).toEqual(['101,85185139', '10000', '0,05', '12']);
   });
 
   it('shows an epoch day as a date', () => {
