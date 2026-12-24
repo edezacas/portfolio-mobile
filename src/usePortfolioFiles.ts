@@ -1,0 +1,203 @@
+import { useEffect, useRef, useState } from 'react';
+import { fetchEcbRates } from './data/ecb';
+import { firstTransactionDay } from './domain/performance';
+import { createConverter, requiredCurrencies, type Converter } from './domain/rates';
+import { DropboxError, type Dropbox } from './dropbox/files';
+import type { PClient } from './format/client_pb';
+import { openPortfolioFile, PortfolioFileError, type PortfolioFile } from './format/portfolioFile';
+import { todayDay } from './ui/formatters';
+
+export interface FileState {
+  loading: boolean;
+  needsPassword?: boolean;
+  error?: string;
+  /** stays while a reload is running or has failed */
+  data?: { client: PClient; converter: Converter };
+}
+
+/** What a screen gets of the active file. */
+export interface OpenFile {
+  path: string;
+  client: PClient;
+  converter: Converter;
+  dropbox: Dropbox;
+  password(): string;
+  reload(): void;
+  /** Shows a newer version of the file, for instance the one just saved. */
+  replace(file: PortfolioFile): void;
+}
+
+/** What is known of a file but not shown. Never leaves memory. */
+interface Slot {
+  /** counts the operations, so that the answer of a superseded one is dropped */
+  ticket: number;
+  bytes?: Uint8Array;
+  password?: string;
+  locked?: boolean;
+}
+
+const FILE_ERRORS: Record<PortfolioFileError['reason'], string> = {
+  'wrong-password': 'Contraseña incorrecta',
+  'unsupported-format':
+    'Este fichero está cifrado en formato XML. En el escritorio guárdalo como binario con AES-256 (menú Archivo > Guardar como).',
+  'newer-version':
+    'Este fichero lo ha guardado una versión más nueva del escritorio. Hay que actualizar Portfolio móvil.',
+  'not-portfolio': 'No es un fichero de Portfolio Performance.',
+};
+
+function message(error: unknown): string {
+  if (error instanceof PortfolioFileError) return FILE_ERRORS[error.reason];
+  if (error instanceof DropboxError) {
+    return error.kind === 'not-found' ? 'No se encuentra el fichero en Dropbox.' : error.message;
+  }
+  // the others raised while loading (rates, currencies) already speak to the user
+  return (error as Error).message;
+}
+
+/** Downloads and unlocks the files of `paths`, and forgets those no longer in it. */
+export function usePortfolioFiles({
+  dropbox,
+  paths,
+  onError,
+}: {
+  dropbox: Dropbox;
+  paths: string[];
+  onError: (error: unknown) => void;
+}) {
+  const [states, setStates] = useState<Record<string, FileState>>({});
+  const slots = useRef(new Map<string, Slot>());
+
+  const patch = (path: string, change: Partial<FileState>) =>
+    setStates((all) => ({ ...all, [path]: { ...(all[path] ?? { loading: false }), ...change } }));
+
+  /** Starts an operation on a file; the returned check tells whether it is still the latest one. */
+  function start(path: string, slot: Slot) {
+    const ticket = ++slot.ticket;
+    return () => slots.current.get(path) === slot && slot.ticket === ticket;
+  }
+
+  async function show(path: string, latest: () => boolean, file: PortfolioFile) {
+    patch(path, { loading: true, needsPassword: false, error: undefined });
+    try {
+      const { client } = file;
+      const rates = await fetchEcbRates(requiredCurrencies(client), firstTransactionDay(client) ?? todayDay());
+      const converter = createConverter(rates, client.baseCurrency);
+      if (latest()) patch(path, { loading: false, data: { client, converter } });
+    } catch (error) {
+      if (latest()) patch(path, { loading: false, error: message(error) });
+    }
+  }
+
+  /** Without a typed password, tries the ones already known and asks only if none opens the file. */
+  async function decrypt(path: string, slot: Slot, latest: () => boolean, typed?: string) {
+    const tried = new Set<string>();
+    for (;;) {
+      // read again on every round: another file may have been unlocked meanwhile
+      const known = [slot.password, ...[...slots.current.values()].map((other) => other.password), ''];
+      const password = (typed === undefined ? known : [typed]).find(
+        (candidate): candidate is string => candidate !== undefined && !tried.has(candidate),
+      );
+      if (password === undefined) break;
+      tried.add(password);
+
+      let file: PortfolioFile | undefined;
+      let failure: unknown;
+      try {
+        file = await openPortfolioFile(slot.bytes!, password);
+      } catch (error) {
+        failure = error;
+      }
+      if (!latest()) return;
+
+      const reason = failure instanceof PortfolioFileError ? failure.reason : undefined;
+      if (reason === 'wrong-password') continue;
+      slot.locked = false;
+      // any other complaint about the content comes after the password has opened it
+      if (file || reason === 'unsupported-format' || reason === 'newer-version') {
+        slot.password = password;
+        unlockOthers();
+      }
+      if (file) await show(path, latest, file);
+      else {
+        const error = reason ? FILE_ERRORS[reason] : 'No se ha podido abrir el fichero.';
+        patch(path, { loading: false, needsPassword: false, error });
+      }
+      return;
+    }
+
+    slot.locked = true;
+    slot.password = undefined;
+    patch(path, {
+      loading: false,
+      needsPassword: true,
+      data: undefined,
+      ...(typed !== undefined && { error: FILE_ERRORS['wrong-password'] }),
+    });
+  }
+
+  function unlockOthers() {
+    for (const [path, slot] of slots.current) {
+      if (slot.locked) void decrypt(path, slot, start(path, slot));
+    }
+  }
+
+  async function load(path: string) {
+    const slot = slots.current.get(path) ?? { ticket: 0 };
+    slots.current.set(path, slot);
+    const latest = start(path, slot);
+    slot.locked = false;
+    patch(path, { loading: true, needsPassword: false, error: undefined });
+    try {
+      const { bytes } = await dropbox.download(path);
+      if (!latest()) return;
+      slot.bytes = bytes;
+    } catch (error) {
+      if (!latest()) return;
+      patch(path, { loading: false, error: message(error) });
+      onError(error);
+      return;
+    }
+    await decrypt(path, slot, latest);
+  }
+
+  useEffect(() => {
+    for (const path of slots.current.keys()) {
+      if (paths.includes(path)) continue;
+      slots.current.delete(path);
+      setStates(({ [path]: _, ...rest }) => rest);
+    }
+    for (const path of paths) {
+      if (!slots.current.has(path)) void load(path);
+    }
+  }, [paths.join('\n')]);
+
+  return {
+    state: (path: string): FileState => states[path] ?? { loading: true },
+
+    unlock(path: string, password: string) {
+      const slot = slots.current.get(path)!;
+      const latest = start(path, slot);
+      slot.locked = false;
+      patch(path, { loading: true, error: undefined });
+      void decrypt(path, slot, latest, password);
+    },
+
+    reload: (path: string) => void load(path),
+
+    open(path: string): OpenFile | undefined {
+      const data = states[path]?.data;
+      if (!data) return undefined;
+      return {
+        path,
+        ...data,
+        dropbox,
+        password: () => slots.current.get(path)!.password!,
+        reload: () => void load(path),
+        replace(file) {
+          const slot = slots.current.get(path);
+          if (slot) void show(path, start(path, slot), file);
+        },
+      };
+    },
+  };
+}
