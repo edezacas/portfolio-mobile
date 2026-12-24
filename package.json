@@ -9,6 +9,7 @@
     "test": "vitest run",
     "build": "vite build",
     "oracle": "oracle/run.sh",
+    "test:desktop": "node oracle/verify-write.mjs",
     "check": "run-p typecheck test build"
   },
   "dependencies": {
