@@ -3,6 +3,7 @@ import { forgetRates, RATES_KEY_PREFIX } from './data/storedRates';
 import type { Period } from './domain/period';
 import { createAuth, type Auth } from './dropbox/auth';
 import { createDropbox } from './dropbox/files';
+import { About } from './screens/About';
 import { AddMovement } from './screens/AddMovement';
 import { CompareScreen } from './screens/Compare';
 import { Connect } from './screens/Connect';
@@ -44,6 +45,7 @@ function Session({ appKey }: { appKey: string }) {
   const { connected, error, connect, disconnect, checkConnection } = useConnection(auth);
   const [files, setFiles] = useState(storedFiles);
   const [choosing, setChoosing] = useState(false);
+  const [aboutOpen, setAboutOpen] = useState(false);
   const [active, setActive] = useState<string>();
   const [screen, setScreen] = useState(0);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -90,6 +92,8 @@ function Session({ appKey }: { appKey: string }) {
     );
   }
 
+  if (aboutOpen) return <About onClose={() => setAboutOpen(false)} />;
+
   const path = files.find((file) => file.path === active)?.path ?? files[0]!.path;
   const { loading, needsPassword, error: fileError, data } = portfolios.state(path);
   const open = portfolios.open(path);
@@ -127,6 +131,9 @@ function Session({ appKey }: { appKey: string }) {
             </button>
             <button type="button" onClick={() => choose(() => setChoosing(true))}>
               Cambiar ficheros
+            </button>
+            <button type="button" onClick={() => choose(() => setAboutOpen(true))}>
+              Acerca de
             </button>
             <button type="button" onClick={() => choose(signOut)}>
               Desconectar Dropbox

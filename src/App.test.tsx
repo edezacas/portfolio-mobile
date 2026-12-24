@@ -160,12 +160,31 @@ describe('legal notice', () => {
     await notice();
   });
 
-  it('is shown to who is already connected, where the files are chosen', async () => {
+  it('is opened from the menu, and closing it goes back to the same screen and draft', async () => {
+    fakeDropbox({ [PLAIN]: fixture('basic-plain.portfolio') });
+    chosen(PLAIN);
+    open();
+    await total();
+    await click('Añadir');
+    await click('ACME');
+    await user.type(screen.getByLabelText('Participaciones'), '2');
+
+    await menu('Acerca de');
+    await screen.findByRole('heading', { name: 'Acerca de' });
+    await notice();
+    expect(screen.queryByLabelText('Participaciones')).toBeNull();
+
+    await click('Cerrar');
+    expect((await screen.findByLabelText<HTMLInputElement>('Participaciones')).value).toBe('2');
+    expect(screen.queryByText(/no oficial/)).toBeNull();
+  });
+
+  it('is not shown where the files are chosen', async () => {
     fakeDropbox(two());
     connected();
     open();
     await see('Elige tus ficheros');
-    await notice();
+    expect(screen.queryByText(/no oficial/)).toBeNull();
   });
 });
 

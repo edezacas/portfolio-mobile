@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
 import type { Dropbox, DropboxEntry } from '../dropbox/files';
-import { LegalNotice } from '../ui/LegalNotice';
 
 export interface ChosenFile {
   path: string;
@@ -98,8 +97,6 @@ export function FileChooser({
           ))}
         </ul>
       )}
-
-      <LegalNotice />
 
       <footer className="footer">
         <button
