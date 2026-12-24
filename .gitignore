@@ -4,3 +4,6 @@ dist-e2e
 .env.local
 test-results
 playwright-report
+# real portfolios must never be published; the ones in test/fixtures are synthetic
+*.portfolio
+!test/fixtures/*.portfolio
