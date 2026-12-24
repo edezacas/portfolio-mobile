@@ -146,6 +146,27 @@ describe('connection', () => {
   });
 });
 
+describe('legal notice', () => {
+  const notice = async () => {
+    await see(/no oficial, sin relación con Portfolio Performance/);
+    const licence = screen.getByRole('link', { name: 'Eclipse Public License 1.0' });
+    expect(licence.getAttribute('href')).toBe('https://www.eclipse.org/legal/epl-v10.html');
+  };
+
+  it('is shown before connecting', async () => {
+    open();
+    await notice();
+  });
+
+  it('is shown to who is already connected, where the files are chosen', async () => {
+    fakeDropbox(two());
+    connected();
+    open();
+    await see('Elige tus ficheros');
+    await notice();
+  });
+});
+
 describe('choosing files', () => {
   it('keeps the selection across folders, marks copies and remembers only path and name', async () => {
     fakeDropbox({ ...two(), '/Personal/fondos.backup.portfolio': fondos });

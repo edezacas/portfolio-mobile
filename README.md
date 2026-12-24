@@ -136,3 +136,15 @@ npm run oracle -- dump <fichero> <contraseña>
 - Los ficheros no se suman entre sí.
 - Lo que estés rellenando vive en memoria: se pierde si cierras o recargas la aplicación, también al volver a
   conectar con Dropbox cuando la sesión ha caducado.
+
+## Licencia
+
+Aplicación no oficial, sin relación con [Portfolio Performance](https://www.portfolio-performance.info/) ni con sus
+autores. No usa su marca ni su icono.
+
+Se distribuye bajo la [Eclipse Public License 1.0](LICENSE), la misma de Portfolio Performance, porque parte de su
+código: `src/format/client.proto` es una copia, `src/format/client_pb.ts` se genera a partir de ella, y los cálculos
+siguen los del escritorio. Ese código es © Andreas Buchen y colaboradores.
+
+Quien la publique en una web abierta la está distribuyendo: tiene que decir ahí cómo conseguir el código fuente. El
+aviso de la aplicación no lo dice, porque este repositorio es privado.

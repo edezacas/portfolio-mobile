@@ -1,3 +1,5 @@
+import { LegalNotice } from '../ui/LegalNotice';
+
 export function Connect({ error, onConnect }: { error?: string; onConnect: () => void }) {
   return (
     <main className="page welcome">
@@ -11,6 +13,7 @@ export function Connect({ error, onConnect }: { error?: string; onConnect: () =>
       <button type="button" className="primary" onClick={onConnect}>
         Conectar con Dropbox
       </button>
+      <LegalNotice />
     </main>
   );
 }
