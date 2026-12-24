@@ -43,9 +43,7 @@ async function chart([symbol, range]: [string, string]): Promise<string | null> 
       // the desktop does the same: without it Yahoo answers that there are too many requests
       headers: { 'User-Agent': 'Mozilla/5.0' },
       signal: AbortSignal.timeout(TIMEOUT_MS),
-      // Cloudflare's own: opening the app several times in a row asks Yahoo only once
-      cf: { cacheTtlByStatus: { '200-299': 300 } },
-    } as RequestInit);
+    });
     return response.ok ? await response.text() : null;
   } catch {
     return null;
