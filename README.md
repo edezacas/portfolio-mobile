@@ -105,8 +105,9 @@ Abre la dirección HTTPS y:
 - **Android (Chrome)**: menú ⋮ → **Instalar aplicación** (o **Añadir a pantalla de inicio**).
 - **iPhone (Safari)**: botón compartir → **Añadir a pantalla de inicio**.
 
-Las versiones nuevas se descargan solas y se aplican la siguiente vez que abres la aplicación (hay que cerrarla
-del todo).
+Las versiones nuevas se descargan solas al abrir la aplicación o al volver a ella. Cuando hay una, un aviso permite
+instalarla en el momento; si no, se aplica la siguiente vez que la abres tras cerrarla del todo. **Acerca de** muestra la
+versión instalada.
 
 ## Recuperar una versión anterior de un fichero
 
@@ -147,6 +148,8 @@ pnpm oracle dump <fichero> <contraseña>
 - **Contraseñas solo en memoria**: no quedan en el móvil; se piden otra vez al abrir.
 - **Siempre oscura, también con el móvil en modo claro**: así hay una sola paleta que cuidar. A cambio, a pleno sol se
   lee peor que una clara.
+- **Las versiones nuevas se avisan, no se instalan solas**: instalarlas recarga la aplicación, y con ello se pierden las
+  contraseñas y el movimiento a medias, que solo están en memoria.
 - **La letra va dentro de la aplicación**: funciona sin conexión y no se pide nada a Google.
 - **Las fórmulas del escritorio como referencia, comprobadas con su propio núcleo**: así las dos aplicaciones
   dan los mismos números.

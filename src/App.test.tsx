@@ -711,6 +711,96 @@ describe('menu', () => {
   });
 });
 
+describe('a new version of the app', () => {
+  const NOTICE = /Hay una versión nueva de la app/;
+
+  /** Plays the browser's side of the service worker: `release` leaves a new version downloaded and waiting. */
+  function fakeWorker() {
+    const posted: unknown[] = [];
+    const container = new EventTarget();
+    const registration = Object.assign(new EventTarget(), {
+      installing: null as (EventTarget & { state: string }) | null,
+      waiting: null as (EventTarget & { postMessage(message: unknown): void }) | null,
+      update: vi.fn(async () => {}),
+    });
+    Object.assign(container, { ready: Promise.resolve(registration) });
+    vi.stubGlobal('navigator', Object.create(navigator, { serviceWorker: { value: container } }));
+    return {
+      posted,
+      registration,
+      release: () =>
+        act(async () => {
+          const worker = Object.assign(new EventTarget(), { state: 'installing' });
+          registration.installing = worker;
+          registration.dispatchEvent(new Event('updatefound'));
+          registration.installing = null;
+          registration.waiting = Object.assign(worker, { postMessage: (message: unknown) => posted.push(message) });
+          worker.state = 'installed';
+          worker.dispatchEvent(new Event('statechange'));
+        }),
+    };
+  }
+
+  async function opened() {
+    const fake = fakeDropbox({ [PLAIN]: fixture('basic-plain.portfolio') });
+    chosen(PLAIN);
+    open();
+    await total();
+    return fake;
+  }
+
+  it('is announced, and installed only when asked to', async () => {
+    const worker = fakeWorker();
+    await opened();
+    expect(screen.queryByText(NOTICE)).toBeNull();
+
+    await worker.release();
+    screen.getByText(NOTICE);
+    expect(worker.posted).toEqual([]);
+    await click('Actualizar la app');
+    // what the generated worker waits for
+    expect(worker.posted).toEqual([{ type: 'SKIP_WAITING' }]);
+  });
+
+  it('is announced also when it was downloaded before opening the app', async () => {
+    const worker = fakeWorker();
+    worker.registration.waiting = Object.assign(new EventTarget(), { postMessage: () => {} });
+    await opened();
+    await see(NOTICE);
+  });
+
+  it('is looked for when coming back to the app, also without connection', async () => {
+    const worker = fakeWorker();
+    worker.registration.update.mockRejectedValue(new TypeError('offline'));
+    await opened();
+    const before = worker.registration.update.mock.calls.length;
+    await act(async () => void document.dispatchEvent(new Event('visibilitychange')));
+    expect(worker.registration.update.mock.calls.length).toBeGreaterThan(before);
+    await total();
+  });
+
+  it('cannot interrupt a movement being saved', async () => {
+    const worker = fakeWorker();
+    const fake = await opened();
+    const slow = gate();
+    fake.intercept = (call) => (call.url.endsWith('/upload') ? slow.held : undefined);
+    await click('Añadir');
+    await click('ACME');
+    await user.type(screen.getByLabelText('Participaciones'), '2');
+    await user.clear(screen.getByLabelText('Precio (EUR)'));
+    await user.type(screen.getByLabelText('Precio (EUR)'), '10');
+    await click('Revisar');
+    await click('Guardar');
+    await click('Cerrar');
+    await worker.release();
+    const update = screen.getByRole<HTMLButtonElement>('button', { name: 'Actualizar la app' });
+    expect(update.disabled).toBe(true);
+
+    await slow.release();
+    await waitFor(() => expect(update.disabled).toBe(false));
+  });
+});
+
 describe('refreshing', () => {
   it('downloads the active file again, keeping what is shown if that fails', async () => {
     const fake = fakeDropbox({ [BASIC]: await encryptPortfolio(deposit(100n), PASSWORD), [MULTI]: fixture('multi.portfolio') });

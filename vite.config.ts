@@ -25,7 +25,7 @@ export default defineConfig(({ mode }) => ({
     react(),
     contentSecurityPolicy,
     // no runtime caching: only the app's own files are kept, never an answer of Dropbox or the ECB.
-    // A new version waits until the app is closed, so it applies on the next opening.
+    // A new version waits until the user accepts it in the app, or closes it.
     VitePWA({
       injectRegister: 'script-defer',
       manifest: {

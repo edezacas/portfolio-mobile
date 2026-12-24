@@ -273,6 +273,9 @@ export function usePortfolioFiles({
 
     forgetDrafts: () => setDrafts({}),
 
+    /** Whether a movement of any file is on its way to Dropbox. */
+    saving: Object.values(drafts).some((draft) => draft?.pending?.saving),
+
     /** Whether the latest movement was saved and nothing has been typed since, also while the file is not shown. */
     saved: (path: string) => !!drafts[path]?.saved,
 

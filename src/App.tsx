@@ -12,6 +12,7 @@ import { Home } from './screens/Home';
 import { Unlock } from './screens/Unlock';
 import { formatDay } from './ui/formatters';
 import { Cross, Sheet } from './ui/Sheet';
+import { useNewVersion } from './useNewVersion';
 import { usePortfolioFiles } from './usePortfolioFiles';
 
 const FILES_KEY = 'portfolio.files';
@@ -54,6 +55,7 @@ function Session({ appKey }: { appKey: string }) {
   }, [menuOpen]);
 
   const [period, setPeriod] = useState<Period>('YTD');
+  const install = useNewVersion();
   const portfolios = usePortfolioFiles({
     dropbox,
     paths: connected ? files.map((file) => file.path) : [],
@@ -161,6 +163,17 @@ function Session({ appKey }: { appKey: string }) {
       )}
 
       <main className="page">
+        {install && (
+          <div role="status" className="card notice">
+            <p>
+              Hay una versión nueva de la app. Al actualizarla se vuelve a pedir la contraseña y se pierde lo que no
+              hayas guardado.
+            </p>
+            <button type="button" disabled={portfolios.saving} onClick={install}>
+              Actualizar la app
+            </button>
+          </div>
+        )}
         {/* the screen that says it is gone with the figures: without this the save would look failed */}
         {!open && portfolios.saved(path) && (
           <div role="status" className="card notice">

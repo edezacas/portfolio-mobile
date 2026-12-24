@@ -401,6 +401,11 @@ button.entry {
   margin-bottom: 12px;
 }
 
+/* the usual background of a button is the one of the card */
+.notice button {
+  background: var(--line);
+}
+
 .unlock {
   display: flex;
   flex-direction: column;

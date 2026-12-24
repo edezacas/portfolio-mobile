@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { expect, test, type Page, type Route } from '@playwright/test';
 
 const PASSWORD = 'contraseña-ñ1';
@@ -148,4 +148,34 @@ test('the licences of the libraries open once the app is installed', async ({ pa
   const opened = page.waitForEvent('popup');
   await page.getByRole('link', { name: 'Licencias de terceros' }).click();
   await expect((await opened).locator('body')).toContainText('Copyright (c) Meta Platforms, Inc. and affiliates.');
+});
+
+test('a new version is announced and installed without closing the app', async ({ page }) => {
+  await fakeServices(page);
+  await page.goto('./');
+  await page.getByRole('button', { name: 'Conectar con Dropbox' }).click();
+  await page.getByRole('checkbox', { name: 'fondos.portfolio' }).check();
+  await page.getByRole('button', { name: 'Usar 1 fichero' }).click();
+  await expect(page.getByLabel('Contraseña')).toBeVisible();
+  await page.evaluate(async () => void (await navigator.serviceWorker.ready));
+  const notice = page.getByText('Hay una versión nueva de la app');
+  await expect(notice).toHaveCount(0);
+
+  // the first time no worker controls the page yet, and the second one does
+  for (const controlled of [false, true]) {
+    expect(await page.evaluate(() => navigator.serviceWorker.controller !== null)).toBe(controlled);
+    // the browser takes any change in the worker as a new version
+    appendFileSync('dist-e2e/sw.js', '\n// next version\n');
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await expect(notice).toBeVisible();
+    await fitsWidth(page);
+    const reloaded = page.waitForEvent('load');
+    await page.getByRole('button', { name: 'Actualizar la app' }).click();
+    await reloaded;
+
+    await expect(page.getByLabel('Contraseña')).toBeVisible();
+    await expect(notice).toHaveCount(0);
+  }
+  const waiting = () => page.evaluate(async () => (await navigator.serviceWorker.ready).waiting !== null);
+  expect(await waiting()).toBe(false);
 });
