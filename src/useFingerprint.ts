@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { canUseFingerprint, createVault, NoKeyError } from './data/fingerprint';
 
 /** Opening the files with the fingerprint, only if the user has asked for it. */
@@ -6,6 +6,8 @@ export function useFingerprint() {
   const [vault] = useState(() => createVault(localStorage));
   const [available, setAvailable] = useState(false);
   const [active, setActive] = useState(vault.hasPasswords);
+  // only for what was kept before opening the app
+  const launch = useRef(active);
   const [unsaved, setUnsaved] = useState<{ possible: boolean; retry(): void }>();
 
   useEffect(() => void canUseFingerprint().then(setAvailable), []);
@@ -27,6 +29,12 @@ export function useFingerprint() {
     unsaved,
     dismiss: () => setUnsaved(undefined),
     open: vault.open,
+    /** Whether to ask for the fingerprint without waiting for the user: true once, the first time it could be used. */
+    takeLaunch() {
+      const first = launch.current;
+      launch.current = false;
+      return first;
+    },
     save,
     keep(paths: string[]) {
       vault.keep(paths);

@@ -1,10 +1,11 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 
 export function Unlock({
   error,
   canRemember,
   onUnlock,
   onFingerprint,
+  takeLaunch,
 }: {
   error?: string;
   /** whether the phone can keep the password behind the fingerprint */
@@ -12,12 +13,19 @@ export function Unlock({
   onUnlock: (password: string, remember: boolean) => void;
   /** only if there is a password kept; fails if the fingerprint is not given */
   onFingerprint?: () => Promise<void>;
+  /** whether to use it without waiting for the button; true only once */
+  takeLaunch: () => boolean;
 }) {
   const [password, setPassword] = useState('');
   // who already uses it wants to go on doing so
   const [remember, setRemember] = useState(!!onFingerprint);
   const [failed, setFailed] = useState(false);
   const shownError = failed ? 'No se ha podido usar la huella. Inténtalo otra vez o escribe la contraseña.' : error;
+
+  useEffect(() => {
+    // the button is there for when it is cancelled, or the browser wants a touch first
+    if (onFingerprint && takeLaunch()) onFingerprint().catch(() => {});
+  }, []);
 
   function submit(event: FormEvent) {
     event.preventDefault();

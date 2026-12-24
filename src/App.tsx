@@ -222,6 +222,7 @@ function Session({ appKey }: { appKey: string }) {
                 if (remember) void fingerprint.save(path, password);
               })
             }
+            takeLaunch={fingerprint.takeLaunch}
             onFingerprint={
               fingerprint.active ? async () => portfolios.unlockAll(await fingerprint.open()) : undefined
             }

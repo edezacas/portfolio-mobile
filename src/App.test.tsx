@@ -1226,7 +1226,6 @@ describe('the fingerprint', () => {
     expect(Object.values(localStorage).join()).not.toContain(PASSWORD);
 
     reopen();
-    await click(OPEN);
     expect(await total()).toBe(BASIC_TOTAL);
     expect(phone.asked).toEqual(asked);
   });
@@ -1248,7 +1247,6 @@ describe('the fingerprint', () => {
     expect(phone.asked).toEqual(['create']);
 
     reopen();
-    await click(OPEN);
     expect(await total()).toBe(BASIC_TOTAL);
     await tab('ibkr');
     expect(await total()).toBe('7.777,00 €');
@@ -1264,14 +1262,46 @@ describe('the fingerprint', () => {
     await total();
     await saved();
 
-    reopen();
     phone.accept = false;
+    reopen();
+    // it asks by itself, and says nothing if that fails: some browsers do not let it
+    await button(OPEN);
+    await waitFor(() => expect(phone.asked).toEqual(['create', 'get']));
+    await act(async () => {});
+    expect(screen.queryByRole('alert')).toBeNull();
     await click(OPEN);
     await see('No se ha podido usar la huella. Inténtalo otra vez o escribe la contraseña.');
     await user.click(await remember());
     await unlock('mala');
     await see('Contraseña incorrecta');
     await unlock(PASSWORD);
+    expect(await total()).toBe(BASIC_TOTAL);
+  });
+
+  it('asks for the fingerprint by itself only once', async () => {
+    const phone = fakeFingerprint();
+    fakeDropbox({ [BASIC]: fondos, [MULTI]: await encryptPortfolio(deposit(777_700n), 'otra') });
+    chosen(BASIC, MULTI);
+    open();
+    await enrol();
+    await total();
+    await saved();
+    // just given to create the key, it would not open the other file
+    await tab('ibkr');
+    await passwordField();
+    expect(phone.asked).toEqual(['create']);
+
+    phone.accept = false;
+    reopen();
+    await waitFor(() => expect(phone.asked).toEqual(['create', 'get']));
+    await tab('ibkr');
+    await passwordField();
+    await tab('fondos');
+    await passwordField();
+    expect(phone.asked).toEqual(['create', 'get']);
+
+    phone.accept = true;
+    await click(OPEN);
     expect(await total()).toBe(BASIC_TOTAL);
   });
 
@@ -1286,7 +1316,6 @@ describe('the fingerprint', () => {
 
     fake.files[BASIC] = await encryptPortfolio(deposit(777_700n), 'nueva');
     reopen();
-    await click(OPEN);
     await see('Ninguna contraseña guardada abre este fichero. Escríbela.');
     const before = localStorage.getItem(STORED);
     await unlock('nueva');
@@ -1294,7 +1323,6 @@ describe('the fingerprint', () => {
     await waitFor(() => expect(localStorage.getItem(STORED)).not.toBe(before));
 
     reopen();
-    await click(OPEN);
     expect(await total()).toBe('7.777,00 €');
     expect(phone.asked).toEqual(['create', 'get', 'get']);
   });

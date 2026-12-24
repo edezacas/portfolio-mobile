@@ -120,6 +120,9 @@ Al escribir la contraseña, marca **Usar la huella la próxima vez**. La casilla
 permiten. La contraseña queda en el móvil, cifrada con una clave que este solo entrega al comprobar tu huella, tu cara o
 lo que uses para desbloquearlo: quien sepa tu PIN también podría abrir los ficheros.
 
+Desde entonces, la aplicación pide la huella al abrirse. Si la cancelas, quedan el botón **Abrir con huella** y la
+contraseña.
+
 Para dejar de usarla, menú ⋮ → **Dejar de usar la huella**. Hazlo también si has borrado del móvil la llave de acceso
 «Portfolio móvil»: después podrás volver a activarla.
 

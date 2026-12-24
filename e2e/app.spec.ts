@@ -185,7 +185,7 @@ test('the fingerprint opens the file the next time', async ({ page }) => {
   // Chromium's own simulated phone, with the encryption keys of the real ones
   const devtools = await page.context().newCDPSession(page);
   await devtools.send('WebAuthn.enable');
-  await devtools.send('WebAuthn.addVirtualAuthenticator', {
+  const { authenticatorId } = await devtools.send('WebAuthn.addVirtualAuthenticator', {
     options: {
       protocol: 'ctap2',
       ctap2Version: 'ctap2_1',
@@ -209,8 +209,12 @@ test('the fingerprint opens the file the next time', async ({ page }) => {
   await expect.poll(() => page.evaluate(() => localStorage.getItem('portfolio.fingerprint'))).not.toBeNull();
   expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain(PASSWORD);
 
+  // without touching anything
   await page.reload();
-  await fitsWidth(page);
-  await page.getByRole('button', { name: 'Abrir con huella' }).click();
   await expect(page.getByTestId('total')).toBeVisible();
+
+  await devtools.send('WebAuthn.setUserVerified', { authenticatorId, isUserVerified: false });
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Abrir con huella' })).toBeVisible();
+  await fitsWidth(page);
 });
