@@ -1,0 +1,66 @@
+{
+  "securities": [
+    {
+      "uuid": "2c12b363-cf7d-4290-876d-149420aadc23",
+      "name": "ACME",
+      "currency": "EUR"
+    }
+  ],
+  "accounts": [
+    {
+      "uuid": "043b4796-8a91-455c-9f50-a0e4674fefc6",
+      "name": "Cash",
+      "currency": "EUR",
+      "transactions": [
+        {
+          "uuid": "c034cf41-5110-4999-a972-5d21740cdbe2",
+          "type": "BUY",
+          "date": "2026-01-05T10:30",
+          "currency": "EUR",
+          "amount": 100500,
+          "shares": 0,
+          "security": "2c12b363-cf7d-4290-876d-149420aadc23",
+          "units": [],
+          "crossUuid": "d803c05f-d5dc-4140-ac09-76cc9eb291c0",
+          "crossOwner": "7511088a-6d58-4e36-b6c3-6da46eaaa7d1"
+        },
+        {
+          "uuid": "dc9e8da0-31c6-49c9-b03f-25f52a5ac956",
+          "type": "DEPOSIT",
+          "date": "2026-01-02T00:00",
+          "currency": "EUR",
+          "amount": 500000,
+          "shares": 0,
+          "units": []
+        }
+      ]
+    }
+  ],
+  "portfolios": [
+    {
+      "uuid": "7511088a-6d58-4e36-b6c3-6da46eaaa7d1",
+      "name": "Broker",
+      "currency": "EUR",
+      "transactions": [
+        {
+          "uuid": "d803c05f-d5dc-4140-ac09-76cc9eb291c0",
+          "type": "BUY",
+          "date": "2026-01-05T10:30",
+          "currency": "EUR",
+          "amount": 100500,
+          "shares": 1000000000,
+          "security": "2c12b363-cf7d-4290-876d-149420aadc23",
+          "units": [
+            {
+              "type": "FEE",
+              "amount": 500,
+              "currency": "EUR"
+            }
+          ],
+          "crossUuid": "c034cf41-5110-4999-a972-5d21740cdbe2",
+          "crossOwner": "043b4796-8a91-455c-9f50-a0e4674fefc6"
+        }
+      ]
+    }
+  ]
+}
