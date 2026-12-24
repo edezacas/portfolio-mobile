@@ -49,38 +49,40 @@ describe('fetchEcbRates', () => {
     expect(await fetchEcbRates(['USD'], START)).toEqual({ USD: [{ day: 20458, rate: '1.1700' }] });
   });
 
-  it('asks nothing when no currency is needed', async () => {
+  it('asks nothing when no currency is wanted', async () => {
     expect(await fetchEcbRates([], START)).toEqual({});
     expect(urls).toEqual([]);
   });
 
-  it.each([
-    ['is absent', csv(HEADER, row('USD', '2026-01-05', '1.17'))],
-    ['only has empty values', csv(HEADER, row('USD', '2026-01-05', '1.17'), row('TWD', '2026-01-05', ''))],
-  ])('names the currency that %s', async (_, response) => {
-    answer = response;
+  it('asks the last rate of the currencies that have none from the start on', async () => {
+    const answers = [
+      csv(HEADER, row('USD', '2026-01-05', '1.17')),
+      csv(HEADER, row('HRK', '2022-12-30', '7.5365'), row('RUB', '2022-03-01', '117.201')),
+    ];
+    answer = () => answers[urls.length - 1]!();
 
-    await expect(fetchEcbRates(['USD', 'TWD'], START)).rejects.toThrow('No hay tipo de cambio para TWD');
+    expect(await fetchEcbRates(['USD', 'HRK', 'RUB'], START)).toEqual({
+      USD: [{ day: 20458, rate: '1.17' }],
+      HRK: [{ day: 19356, rate: '7.5365' }],
+      RUB: [{ day: 19052, rate: '117.201' }],
+    });
+    expect(urls[1]).toBe(
+      'https://data-api.ecb.europa.eu/service/data/EXR/D.HRK+RUB.EUR.SP00.A?endPeriod=2025-12-26&lastNObservations=1&format=csvdata&detail=dataonly',
+    );
   });
 
-  it('names the currencies when the ECB has nothing for any of them', async () => {
+  it('leaves out what the ECB does not have at all', async () => {
     answer = () => new Response('No results found.', { status: 404 });
 
-    await expect(fetchEcbRates(['TWD'], START)).rejects.toThrow('No hay tipo de cambio para TWD');
+    expect(await fetchEcbRates(['TRL'], START)).toEqual({});
+    expect(urls).toHaveLength(2);
   });
 
-  it('asks for the optional currencies too and does without those it does not get', async () => {
-    answer = csv(HEADER, row('USD', '2026-01-05', '1.17'), row('GBP', '2026-01-05', '0.87'));
+  it('fails when the older rates cannot be obtained', async () => {
+    const answers = [csv(HEADER, row('USD', '2026-01-05', '1.17')), () => new Response('oops', { status: 500 })];
+    answer = () => answers[urls.length - 1]!();
 
-    expect(Object.keys(await fetchEcbRates(['USD'], START, ['TWD', 'GBP']))).toEqual(['USD', 'GBP']);
-    expect(urls[0]).toContain('/D.USD+TWD+GBP.EUR.');
-  });
-
-  it('gives nothing when the ECB knows none of the optional ones', async () => {
-    answer = () => new Response('No results found.', { status: 404 });
-
-    expect(await fetchEcbRates([], START, ['TWD'])).toEqual({});
-    expect(urls).toHaveLength(1);
+    await expect(fetchEcbRates(['USD', 'HRK'], START)).rejects.toThrow('No se han podido obtener los tipos de cambio del BCE');
   });
 
   it.each([

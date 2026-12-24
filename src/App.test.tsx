@@ -504,7 +504,7 @@ describe('currencies without exchange rates', () => {
     const fake = await openWatching();
     expect(await total()).toBe('1.100,00 €');
     // they are asked anyway, for comparing and for adding
-    expect(fake.calls.find((call) => call.url.includes('ecb.europa.eu'))!.url).toContain('/D.THB+TWD.EUR.');
+    expect(fake.calls.find((call) => call.url.includes('ecb.europa.eu'))!.url).toContain('/D.THB.EUR.');
   });
 
   it.each([
@@ -515,6 +515,90 @@ describe('currencies without exchange rates', () => {
     await openWatching(movement);
     await see('No hay tipo de cambio para TWD');
     expect(screen.queryByTestId('total')).toBeNull();
+  });
+});
+
+describe('exchange rates like the desktop', () => {
+  const day = timestampFromDate(new Date('2025-06-02T00:00Z'));
+  const epoch = BigInt(Date.parse('2025-06-02') / 86_400_000);
+  const ecbCalls = (fake: ReturnType<typeof fakeDropbox>) => fake.calls.filter((call) => call.url.includes('ecb.europa.eu'));
+  const text = (element: Element) => element.textContent!.replace(/\s/g, ' ');
+
+  /** 2000 € paid in, of which 800 € buy 10 shares at 100 US$, with the dollar at 1.25 in the file. */
+  const dollars = () =>
+    encryptPortfolio(
+      emptyClient({
+        accounts: [{ uuid: 'cash', name: 'Caja', currencyCode: 'EUR' }],
+        portfolios: [{ uuid: 'depot', name: 'Depósito', referenceAccount: 'cash' }],
+        securities: [
+          {
+            uuid: 'acme',
+            name: 'Acme',
+            currencyCode: 'USD',
+            prices: [epoch, epoch + 200n].map((date) => ({ date, close: 10_000_000_000n })),
+          },
+          { uuid: 'fx', name: 'EUR/USD', currencyCode: 'EUR', targetCurrencyCode: 'USD', prices: [{ date: epoch, close: 125_000_000n }] },
+        ],
+        transactions: [
+          { type: Type.DEPOSIT, account: 'cash', currencyCode: 'EUR', amount: 200_000n, date: day },
+          {
+            type: Type.PURCHASE,
+            account: 'cash',
+            portfolio: 'depot',
+            security: 'acme',
+            currencyCode: 'EUR',
+            amount: 80_000n,
+            shares: 1_000_000_000n,
+            date: day,
+          },
+        ],
+      }),
+      PASSWORD,
+    );
+
+  it('values, compares and prefills with the rates stored in the file, without the ECB', async () => {
+    const fake = fakeDropbox({ [BASIC]: await dollars() });
+    chosen(BASIC);
+    open();
+    await unlock(PASSWORD);
+    expect(await total()).toBe('2.000,00 €');
+
+    await click('Rendimiento');
+    const figure = async (name: string) => text(within(await screen.findByRole('region', { name })).getByTestId('figure'));
+    expect(await figure('Rentabilidad (%)')).toBe('0,00 %');
+    expect(await figure('Ganancia (EUR)')).toBe('0,00 €');
+
+    await click('Comparar');
+    await user.click(screen.getByRole('checkbox', { name: 'Acme' }));
+    const legend = within(screen.getByRole('list', { name: 'Leyenda' })).getAllByRole('listitem');
+    expect(text(legend[1]!.querySelector('.number')!)).toBe('0,00 %');
+
+    await click('Añadir');
+    await click('Acme');
+    expect((await screen.findByLabelText<HTMLInputElement>('1 USD = ? EUR')).value).toBe('0,8');
+    expect(ecbCalls(fake)).toEqual([]);
+  });
+
+  it('values dirhams through the dollar', async () => {
+    const fake = fakeDropbox({ [BASIC]: await encryptPortfolio(deposit(527_500n, 'AED'), PASSWORD) });
+    chosen(BASIC);
+    open();
+    await unlock(PASSWORD);
+    // 5275 AED * 0.2722940776 US$ * 0.9213193293 €, the dollar being at 1.0854
+    expect(await total()).toBe('1.323,34 €');
+    expect(ecbCalls(fake)[0]!.url).toContain('/D.USD.EUR.');
+  });
+
+  it('opens without the ECB a file that only wants it for what nothing uses', async () => {
+    const client = deposit(100n);
+    client.accounts.push(...emptyClient({ accounts: [{ uuid: 'idle', name: 'Sin usar', currencyCode: 'USD' }] }).accounts);
+    const fake = fakeDropbox({ [BASIC]: await encryptPortfolio(client, PASSWORD) });
+    fake.intercept = (call) => (call.url.includes('ecb') ? new Response('', { status: 500 }) : undefined);
+    chosen(BASIC);
+    open();
+    await unlock(PASSWORD);
+    expect(await total()).toBe('1,00 €');
+    expect(ecbCalls(fake).length).toBeGreaterThan(0);
   });
 });
 

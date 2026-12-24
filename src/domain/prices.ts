@@ -7,7 +7,9 @@ export interface Price {
   day: number;
 }
 
-export function historicPrices(security: PSecurity): Price[] {
+type Quoted = Pick<PSecurity, 'prices' | 'latest'>;
+
+export function historicPrices(security: Quoted): Price[] {
   return security.prices
     .map((price) => ({ value: price.close, day: Number(price.date) }))
     .sort((a, b) => a.day - b.day);
@@ -22,7 +24,7 @@ export function lastPriceDay(security: PSecurity, day: number): number | undefin
 }
 
 /** The price of a security on a day; cheap when asked for ascending days. */
-export function priceCursor(security: PSecurity): (day: number) => Price {
+export function priceCursor(security: Quoted): (day: number) => Price {
   const prices = historicPrices(security);
   const latest = security.latest && { value: security.latest.close, day: Number(security.latest.date) };
   const last = prices.at(-1);

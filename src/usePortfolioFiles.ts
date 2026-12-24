@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { fetchEcbRates } from './data/ecb';
 import { firstTransactionDay } from './domain/performance';
 import type { Period } from './domain/period';
-import { createConverter, requiredCurrencies, type Converter } from './domain/rates';
+import { createConverter, ecbRequest, requiredCurrencies, type Converter, type EcbRates } from './domain/rates';
 import { DropboxError, type Dropbox } from './dropbox/files';
 import type { PClient } from './format/client_pb';
 import type { Draft } from './screens/AddMovement';
@@ -49,8 +49,8 @@ interface Slot {
   bytes?: Uint8Array;
   password?: string;
   locked?: boolean;
-  /** what the shown rates cover, from `from` (epoch day) on; a currency asked for may not have been received */
-  rates?: { converter: Converter; asked: string[]; received: string[]; from: number };
+  /** the downloaded rates of the currencies `asked`, from `from` (epoch day) on */
+  rates?: { ecb: EcbRates; asked: string[]; from: number };
 }
 
 const FILE_ERRORS: Record<PortfolioFileError['reason'], string> = {
@@ -95,35 +95,47 @@ export function usePortfolioFiles({
     return () => slots.current.get(path) === slot && slot.ticket === ticket;
   }
 
-  /** With `reuse`, the rates already loaded serve as long as they cover the new content. */
+  /** With `reuse`, the rates already downloaded serve as long as they cover the new content. */
   async function show(path: string, latest: () => boolean, file: PortfolioFile, reuse = false) {
     const slot = slots.current.get(path)!;
     const { client } = file;
-    const { needed, optional } = requiredCurrencies(client);
-    const currencies = [...needed, ...optional];
+    const { currencies, essential } = ecbRequest(client);
     const from = firstTransactionDay(client) ?? todayDay();
     const old = reuse ? slot.rates : undefined;
-    const usable =
-      old &&
-      old.converter.termCurrency === client.baseCurrency &&
-      needed.every((currency) => old.received.includes(currency));
+    /** Always from this content, whose own exchange rates may have changed. Fails if it cannot be valued. */
+    const convert = (ecb: EcbRates) => {
+      const converter = createConverter(ecb, client.baseCurrency, client.securities);
+      for (const currency of requiredCurrencies(client).needed) converter.rate(from, currency);
+      return converter;
+    };
+    let fallback: Converter | undefined;
+    try {
+      fallback = old && convert(old.ecb);
+    } catch {
+      // the old rates do not cover the new content
+    }
     const done = (converter: Converter) => patch(path, { loading: false, data: { client, converter } });
     patch(path, { needsPassword: false, error: undefined });
-    if (usable && from >= old.from && currencies.every((currency) => old.asked.includes(currency))) {
-      return done(old.converter);
+    if (fallback && from >= old!.from && currencies.every((currency) => old!.asked.includes(currency))) {
+      return done(fallback);
     }
 
     patch(path, { loading: true });
     try {
-      const rates = await fetchEcbRates(needed, from, optional);
-      const converter = createConverter(rates, client.baseCurrency);
+      let ecb: EcbRates | undefined;
+      try {
+        ecb = await fetchEcbRates(currencies, from);
+      } catch (error) {
+        if (essential) throw error;
+      }
       if (!latest()) return;
-      slot.rates = { converter, asked: currencies, received: Object.keys(rates), from };
+      const converter = convert(ecb ?? {});
+      if (ecb) slot.rates = { ecb, asked: currencies, from };
       done(converter);
     } catch (error) {
       if (!latest()) return;
       // older rates value the first days worse, but hiding what has just been saved is worse still
-      if (usable) done(old.converter);
+      if (fallback) done(fallback);
       else patch(path, { loading: false, error: message(error) });
     }
   }

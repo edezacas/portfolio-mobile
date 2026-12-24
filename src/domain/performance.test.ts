@@ -140,30 +140,21 @@ describe('performance', () => {
     expect(firstTransactionDay(client({}))).toBeUndefined();
   });
 
-  it('covers 10 years of 50 securities in under a second', () => {
-    const days = Array.from({ length: 3653 }, (_, i) => DAY + i);
-    const securities = Array.from({ length: 50 }, (_, i) => ({
-      uuid: `s${i}`,
-      currencyCode: i % 2 ? 'USD' : 'EUR',
-      prices: days.map((day) => price(day, BigInt(day) * 1_234_567n)),
-    }));
-    const many = client({
-      securities,
-      transactions: securities.map((s) => cash(Type.INBOUND_DELIVERY, DAY, 100n, { portfolio: 'a', security: s.uuid, shares: SHARE })),
-    });
-    const rates = createConverter({ USD: days.map((day) => ({ day, rate: '1.0834' })) }, 'EUR');
+  describe('with the rates of the file, as the desktop computes it', () => {
+    const fixture = json('fx.json');
 
-    // CPU time of this thread, and the fastest of up to three runs: a busy machine inflates it too
-    let fastest = Infinity;
-    for (let run = 0; run < 3 && fastest >= 1000; run++) {
-      const started = process.threadCpuUsage();
-      performance(many, rates, DAY, days.at(-1)!);
-      const { user, system } = process.threadCpuUsage(started);
-      fastest = Math.min(fastest, (user + system) / 1000);
-    }
-    expect(fastest).toBeLessThan(1000);
-    // room for the three runs, so that slow code fails on the limit above
-  }, 30_000);
+    it.each([0, 1, 2])('over interval %i', async (index) => {
+      const bytes = new Uint8Array(readFileSync('test/fixtures/fx.portfolio'));
+      const { client: fx } = await openPortfolioFile(bytes, 'contraseña-ñ1');
+      const expected = fixture.intervals[index];
+      const result = performance(fx, createConverter(json('fx-rates.json'), 'EUR', fx.securities), expected.start, expected.end);
+
+      expect(result.totals.map(Number)).toEqual(expected.totals);
+      expect(result.cash.map(Number)).toEqual(expected.cash);
+      expect(result.accumulated).toHaveLength(expected.accumulated.length);
+      result.accumulated.forEach((value, i) => expect(Math.abs(value - expected.accumulated[i])).toBeLessThan(1e-9));
+    });
+  });
 
   describe('as the desktop computes it', () => {
     const fixture = json('multi.json');

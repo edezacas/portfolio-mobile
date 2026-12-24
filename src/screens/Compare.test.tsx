@@ -87,6 +87,32 @@ const withSecurities = (...securities: { name: string; retired?: boolean; prices
   );
 
 describe('compare screen', () => {
+  it('draws a benchmark whose currency only has rates in the file', async () => {
+    const day = (date: string) => BigInt(Date.parse(date) / 86_400_000);
+    const client = create(PClientSchema, {
+      baseCurrency: 'EUR',
+      accounts: [{ uuid: 'cash', name: 'Caja', currencyCode: 'EUR' }],
+      transactions: [
+        { type: Type.DEPOSIT, account: 'cash', currencyCode: 'EUR', amount: 100n, date: timestampFromDate(new Date('2025-06-02T10:00Z')) },
+      ],
+      securities: [
+        {
+          uuid: 'twd',
+          name: 'Taiwan',
+          currencyCode: 'TWD',
+          prices: [
+            { date: day('2025-06-02'), close: 100_000_000n },
+            { date: day('2025-12-01'), close: 150_000_000n },
+          ],
+        },
+        { uuid: 'fx', name: 'EUR/TWD', currencyCode: 'EUR', targetCurrencyCode: 'TWD', prices: [{ date: day('2025-06-02'), close: 3_200_000_000n }] },
+      ],
+    });
+    await openScreen({ [FIRST]: await encryptPortfolio(client, PASSWORD) });
+    await toggle('Taiwan');
+    expect((await legend())[1]).toBe('Taiwan+50,00 %');
+  });
+
   // the values of multi.json for the intervals that end on 2025-12-24
   it('compares with the benchmarks of the desktop at first', async () => {
     await openScreen(multi());

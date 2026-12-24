@@ -199,3 +199,31 @@ describe('holdings', () => {
     });
   });
 });
+
+describe('holdings with the rates of the file', () => {
+  it.each([0, 1])('on day %i of the desktop', async (index) => {
+    const bytes = new Uint8Array(readFileSync('test/fixtures/fx.portfolio'));
+    const { client } = await openPortfolioFile(bytes, 'contraseña-ñ1');
+    const expected = json('fx.json').holdings[index];
+    const result = holdings(client, createConverter(json('fx-rates.json'), 'EUR', client.securities), expected.day);
+
+    expect(Number(result.total)).toBe(expected.total);
+    expect(result.accounts.map((a) => [a.uuid, Number(a.balance), Number(a.baseValue)])).toEqual(
+      expected.accounts.map((a: Record<string, unknown>) => [a.uuid, a.balance, a.baseValue]),
+    );
+    const positions = result.portfolios.map((portfolio) => ({
+      uuid: portfolio.uuid,
+      subtotal: Number(portfolio.subtotal),
+      positions: portfolio.positions
+        .map((p) => [p.uuid, Number(p.shares), Number(p.price), p.priceDay, Number(p.value), Number(p.baseValue)])
+        .sort(),
+    }));
+    expect(positions).toEqual(
+      expected.portfolios.map((portfolio: { uuid: string; subtotal: number; positions: Record<string, unknown>[] }) => ({
+        uuid: portfolio.uuid,
+        subtotal: portfolio.subtotal,
+        positions: portfolio.positions.map((p) => [p.uuid, p.shares, p.price, p.priceDay, p.value, p.baseValue]).sort(),
+      })),
+    );
+  });
+});

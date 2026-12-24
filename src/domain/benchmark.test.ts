@@ -79,6 +79,24 @@ describe('benchmarkSeries', () => {
   });
 });
 
+describe('benchmarks with the rates of the file', () => {
+  it.each([0, 1, 2])('over interval %i', async (index) => {
+    const bytes = new Uint8Array(readFileSync('test/fixtures/fx.portfolio'));
+    const { client } = await openPortfolioFile(bytes, 'contraseña-ñ1');
+    const converter = createConverter(json('fx-rates.json'), 'EUR', client.securities);
+    const interval = json('fx.json').intervals[index];
+    const perf = performance(client, converter, interval.start, interval.end);
+    const benchmarks = Object.entries<{ days: number[]; accumulated: number[] }>(interval.benchmarks);
+
+    expect(benchmarks).toHaveLength(3);
+    for (const [uuid, expected] of benchmarks) {
+      const result = benchmarkSeries(perf, client, converter, uuid);
+      expect(result.days).toEqual(expected.days);
+      result.accumulated.forEach((value, i) => expect(Math.abs(value - expected.accumulated[i]!)).toBeLessThan(1e-9));
+    }
+  });
+});
+
 describe('desktopBenchmarks', () => {
   const client = (...sets: [string, string][]) =>
     create(PClientSchema, {

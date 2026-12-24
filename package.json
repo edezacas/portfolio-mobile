@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run",
+    "test": "vitest run --exclude '**/*.speed.test.ts' && vitest run speed.test",
     "build": "vite build",
     "oracle": "oracle/run.sh",
     "test:desktop": "node oracle/verify-write.mjs",

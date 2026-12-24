@@ -108,6 +108,10 @@ npm run oracle -- dump <fichero> <contraseña>
 - **Se guarda en el fichero real, añadiendo al final y comprobando la revisión**: lo que ya había no se reescribe,
   y si Dropbox tiene una versión más nueva se recarga y se vuelve a añadir en lugar de pisarla.
 - **Precios del fichero**: las cifras coinciden con las que muestra el escritorio.
+- **Tipos de cambio elegidos como en el escritorio**: primero los que el fichero guarda como valores (por ejemplo
+  un «EUR/USD»), combinados con los del BCE y con los fijos del escritorio (dirham, peniques…). Cuando no hay
+  ninguno, la aplicación lo dice en lugar de tomar un 1. Un valor de tipo de cambio sin precios, como uno recién
+  creado, se ignora.
 - **También ficheros sin contraseña**: se abren y se guardan sin cifrar, como estaban. A cambio, los puede leer
   cualquiera que llegue a ellos en tu Dropbox.
 - **Contraseñas solo en memoria**: no quedan en el móvil; se piden otra vez al abrir.
@@ -119,9 +123,9 @@ npm run oracle -- dump <fichero> <contraseña>
 - Solo ficheros binarios, con o sin contraseña. Los XML, cifrados o no, hay que guardarlos como binario en el
   escritorio (menú Archivo > Guardar como).
 - Los valores nuevos se crean en el escritorio.
-- Los tipos de cambio son siempre los del BCE, aunque el escritorio también puede usar tipos guardados como
-  valores en el fichero. Un fichero con movimientos en una moneda sin tipo del BCE no se puede abrir; si solo la
-  usan valores o cuentas sin movimientos, se abre, pero no se comparan ni se les añaden movimientos aquí.
+- Un fichero con movimientos en una moneda sin tipo de cambio (ni en el fichero, ni del BCE, ni fijo) no se puede
+  abrir; si solo la usan valores o cuentas sin movimientos, se abre, pero no se comparan ni se les añaden
+  movimientos aquí.
 - Los ficheros no se suman entre sí.
 - Lo que estés rellenando vive en memoria: se pierde si cierras o recargas la aplicación, también al volver a
   conectar con Dropbox cuando la sesión ha caducado.

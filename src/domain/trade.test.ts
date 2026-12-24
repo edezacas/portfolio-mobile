@@ -281,6 +281,17 @@ describe('tradeDefaults', () => {
     expect(defaults.shares).toBe(7n * SHARE);
   });
 
+  it('proposes the rate stored in the file', () => {
+    const securities = [
+      { uuid: 's-usd', name: 'U', currencyCode: 'USD' },
+      { uuid: 'x', name: 'EUR/USD', currencyCode: 'EUR', targetCurrencyCode: 'USD', prices: [price(DAY, 160_000_000n)] },
+    ];
+    const file = client({ securities });
+    const rates = createConverter({ USD: [{ day: 1, rate: '1.25' }] }, 'EUR', file.securities);
+    // 1 / 1.6
+    expect(tradeDefaults(file, rates, selection).exchangeRate).toEqual({ unscaled: 6_250_000_000n, scale: 10 });
+  });
+
   it('has no rate when the currencies match', () => {
     expect(tradeDefaults(client(), converter, { ...selection, accountUuid: 'usd' }).exchangeRate).toBeNull();
   });

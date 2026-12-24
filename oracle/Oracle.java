@@ -18,13 +18,15 @@ import java.util.List;
 import java.util.Map;
 import name.abuchen.portfolio.model.*;
 import name.abuchen.portfolio.money.CurrencyConverter;
+import name.abuchen.portfolio.money.CurrencyConverterImpl;
 import name.abuchen.portfolio.money.ExchangeRate;
+import name.abuchen.portfolio.money.ExchangeRateProvider;
+import name.abuchen.portfolio.money.ExchangeRateProviderFactory;
 import name.abuchen.portfolio.money.ExchangeRateTimeSeries;
 import name.abuchen.portfolio.money.Money;
-import name.abuchen.portfolio.money.impl.ChainedExchangeRateTimeSeries;
 import name.abuchen.portfolio.money.impl.ExchangeRateTimeSeriesImpl;
 import name.abuchen.portfolio.money.impl.FixedExchangeRateProvider;
-import name.abuchen.portfolio.money.impl.InverseExchangeRateTimeSeries;
+import name.abuchen.portfolio.money.impl.SecurityBasedExchangeRateProvider;
 import name.abuchen.portfolio.snapshot.ClientSnapshot;
 import name.abuchen.portfolio.snapshot.PerformanceIndex;
 import name.abuchen.portfolio.snapshot.PortfolioSnapshot;
@@ -66,7 +68,130 @@ public class Oracle
         File multi = new File(directory, "multi.portfolio");
         save(multiClient(), multi, SaveFlag.BINARY, SaveFlag.AES256);
         Client loaded = ClientFactory.load(multi, PASSWORD.toCharArray(), new NullProgressMonitor());
-        write(directory, "multi.json", json(expected(loaded, new Converter(series, loaded.getBaseCurrency()))));
+        write(directory, "multi.json",
+                        json(expected(loaded, converter(loaded, series, loaded.getBaseCurrency()))));
+
+        fxFixtures(directory);
+    }
+
+    private static void fxFixtures(File directory) throws Exception
+    {
+        Map<String, List<Object>> rates = new LinkedHashMap<>();
+        Map<String, ExchangeRateTimeSeries> series = new LinkedHashMap<>();
+        rates(rates, series, "USD", 10300, 37, 1400);
+        rates(rates, series, "GBP", 8300, 23, 500);
+        rates(rates, series, "CHF", 9200, 29, 600);
+        write(directory, "fx-rates.json", json(rates));
+
+        File file = new File(directory, "fx.portfolio");
+        save(fxClient(), file, SaveFlag.BINARY, SaveFlag.AES256);
+        Client client = ClientFactory.load(file, PASSWORD.toCharArray(), new NullProgressMonitor());
+        CurrencyConverter converter = converter(client, series, client.getBaseCurrency());
+
+        List<Security> benchmarks = client.getSecurities().stream()
+                        .filter(s -> List.of("Índice USD", "Índice TWD", "Franc AG").contains(s.getName())).toList();
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("holdings", List.of(holdings(client, converter, date(9, 20)),
+                        holdings(client, converter, date(12, 24))));
+        result.put("intervals", List.of(interval(client, converter, date(1, 1), date(12, 31), benchmarks),
+                        interval(client, converter, date(1, 7), date(12, 24), benchmarks),
+                        interval(client, converter, date(11, 24), date(12, 24), benchmarks)));
+
+        List<Object> table = new ArrayList<>();
+        for (String pair : List.of("USD EUR", "EUR USD", "TWD EUR", "EUR TWD", "AED EUR", "EUR AED", "GBX EUR",
+                        "EUR GBX", "GBP EUR", "CHF EUR", "EUR CHF", "TWD AED", "GBX CHF", "AED GBX", "DEM USD",
+                        "USD AED", "CHF USD", "TWD USD", "EUR GBP", "CHF TWD", "GBX GBP", "USD GBX"))
+        {
+            String[] parts = pair.split(" ");
+            // before the first price, a weekend, ordinary days, around "latest" and after it
+            for (LocalDate day : List.of(date(1, 2), date(3, 15), date(6, 16), date(9, 20), date(12, 19),
+                            date(12, 23), date(12, 30)))
+            {
+                Map<String, Object> entry = new LinkedHashMap<>();
+                entry.put("from", parts[0]);
+                entry.put("to", parts[1]);
+                entry.put("day", day.toEpochDay());
+                entry.put("rate", converter.with(parts[1]).getRate(day, parts[0]).getValue().stripTrailingZeros()
+                                .toPlainString());
+                table.add(entry);
+            }
+        }
+        result.put("rates", table);
+        write(directory, "fx.json", json(result));
+    }
+
+    private static Client fxClient() throws Exception
+    {
+        Client client = new Client();
+        client.setBaseCurrency("EUR");
+
+        Security dollar = exchangeRate(client, "EUR/USD", "EUR", "USD");
+        prices(dollar, date(1, 13), date(12, 12), 1_08000000L, 12345L);
+        dollar.setLatest(new LatestSecurityPrice(date(12, 22), 1_25000000L));
+        Security taiwan = exchangeRate(client, "USD/TWD", "USD", "TWD");
+        prices(taiwan, date(2, 3), date(12, 31), 31_50000000L, 1234567L);
+        // no prices: of a pair nothing uses, as the desktop would value its currencies 1 to 1 through it
+        exchangeRate(client, "EUR/SEK", "EUR", "SEK");
+        Security pound = exchangeRate(client, "EUR/GBP (antiguo)", "EUR", "GBP");
+        prices(pound, date(1, 2), date(10, 31), 85000000L, 4321L);
+        pound.setRetired(true);
+
+        Security usa = security(client, "Dollar Inc", "USD");
+        prices(usa, date(1, 2), date(12, 19), 100_00000000L, 710203L);
+        Security formosa = security(client, "Formosa Ltd", "TWD");
+        prices(formosa, date(1, 2), date(12, 31), 580_00000000L, 3_7654321L);
+        Security dubai = security(client, "Dubai PJSC", "AED");
+        prices(dubai, date(2, 3), date(12, 31), 12_34560000L, 111111L);
+        Security london = security(client, "London plc", "GBX");
+        prices(london, date(2, 3), date(12, 31), 1234_56780000L, 1_7654321L);
+        Security franc = security(client, "Franc AG", "CHF");
+        prices(franc, date(1, 2), date(12, 31), 90_00000000L, 1_234567L);
+        Security unquoted = security(client, "Sin precio AG", "CHF");
+        Security dollarIndex = security(client, "Índice USD", "USD");
+        prices(dollarIndex, date(1, 2), date(12, 19), 4321_12345678L, 4_1234567L);
+        Security taiwanIndex = security(client, "Índice TWD", "TWD");
+        prices(taiwanIndex, date(1, 2), date(12, 19), 17000_00000000L, 9_1234567L);
+
+        Account eur = account(client, "Cuenta EUR", "EUR");
+        Account usd = account(client, "Cuenta USD", "USD");
+        Account twd = account(client, "Cuenta TWD", "TWD");
+        Account aed = account(client, "Cuenta AED", "AED");
+        Account chf = account(client, "Cuenta CHF", "CHF");
+        Portfolio broker = portfolio(client, "Broker", eur);
+        Portfolio asia = portfolio(client, "Broker Asia", twd);
+
+        cash(eur, date(1, 8), AccountTransaction.Type.DEPOSIT, 3000000);
+        cash(usd, date(1, 9), AccountTransaction.Type.DEPOSIT, 500000);
+        cash(twd, date(1, 10), AccountTransaction.Type.DEPOSIT, 20000000);
+        cash(aed, date(1, 13), AccountTransaction.Type.DEPOSIT, 527500);
+        cash(chf, date(1, 14), AccountTransaction.Type.DEPOSIT, 100000);
+        trade(broker, usd, PortfolioTransaction.Type.BUY, date(2, 3), usa, 10_00000000L, 100500, 500, null);
+        trade(asia, twd, PortfolioTransaction.Type.BUY, date(2, 10), formosa, 100_00000000L, 5800000, 2000, null);
+        trade(broker, aed, PortfolioTransaction.Type.BUY, date(2, 17), dubai, 150_50000000L, 186000, 700, null);
+        trade(broker, eur, PortfolioTransaction.Type.BUY, date(3, 3), london, 100_12345678L, 146000, 700,
+                        "GBX 0.0119");
+        trade(broker, eur, PortfolioTransaction.Type.BUY, date(3, 4), franc, 25_00000000L, 240000, 300, "CHF 1.0600");
+        delivery(broker, PortfolioTransaction.Type.DELIVERY_INBOUND, date(5, 5), unquoted, 3_00000000L, 31000);
+        delivery(asia, PortfolioTransaction.Type.DELIVERY_INBOUND, date(5, 6), usa, 2_00000000L, 22000);
+        transfer(eur, usd, date(6, 10), 100000, 108765);
+        cash(eur, date(6, 14), AccountTransaction.Type.DEPOSIT, 500000);
+        trade(broker, usd, PortfolioTransaction.Type.SELL, date(7, 1), usa, 4_00000000L, 43000, 300, null);
+        delivery(asia, PortfolioTransaction.Type.DELIVERY_OUTBOUND, date(7, 15), formosa, 12_50000000L, 700000);
+        cash(twd, date(8, 1), AccountTransaction.Type.INTEREST, 4321);
+        cash(aed, date(8, 4), AccountTransaction.Type.REMOVAL, 25000);
+
+        fixUuids(client);
+        client.getSettings().getConfigurationSet("PerformanceChartView-PICKER")
+                        .add(chart("Referencias", series("[b]Security" + dollarIndex.getUUID(), true),
+                                        series("[b]Security" + taiwanIndex.getUUID(), true)));
+        return client;
+    }
+
+    private static Security exchangeRate(Client client, String name, String currency, String target)
+    {
+        Security security = security(client, name, currency);
+        security.setTargetCurrencyCode(target);
+        return security;
     }
 
     private static void write(File directory, String name, String content) throws Exception
@@ -343,53 +468,28 @@ public class Oracle
     }
 
     /** The desktop's converter, fed with the given ECB series instead of the downloaded ones. */
-    private record Converter(Map<String, ExchangeRateTimeSeries> ecb, String term) implements CurrencyConverter
+    private static CurrencyConverter converter(Client client, Map<String, ExchangeRateTimeSeries> ecb, String term)
+                    throws Exception
     {
-        @Override
-        public String getTermCurrency()
+        ExchangeRateProvider fixture = new ExchangeRateProvider()
         {
-            return term;
-        }
-
-        @Override
-        public ExchangeRate getRate(LocalDate date, String currency)
-        {
-            if (currency.equals(term))
-                return new ExchangeRate(date, BigDecimal.ONE);
-
-            List<ExchangeRateTimeSeries> chain = new ArrayList<>();
-            String from = currency;
-            String to = term.equals("GBX") ? "GBP" : term;
-            if (from.equals("GBX"))
+            @Override
+            public String getName()
             {
-                chain.add(pence());
-                from = "GBP";
+                return "ECB";
             }
-            if (!from.equals(to))
+
+            @Override
+            public List<ExchangeRateTimeSeries> getAvailableTimeSeries(Client ignored)
             {
-                if (!from.equals("EUR"))
-                    chain.add(new InverseExchangeRateTimeSeries(ecb.get(from)));
-                if (!to.equals("EUR"))
-                    chain.add(ecb.get(to));
+                return List.copyOf(ecb.values());
             }
-            if (term.equals("GBX"))
-                chain.add(new InverseExchangeRateTimeSeries(pence()));
-
-            return new ChainedExchangeRateTimeSeries(chain.toArray(ExchangeRateTimeSeries[]::new)).lookupRate(date)
-                            .orElseThrow();
-        }
-
-        private static ExchangeRateTimeSeries pence()
-        {
-            return new FixedExchangeRateProvider().getAvailableTimeSeries(new Client()).stream()
-                            .filter(s -> s.getBaseCurrency().equals("GBX")).findAny().orElseThrow();
-        }
-
-        @Override
-        public CurrencyConverter with(String currency)
-        {
-            return new Converter(ecb, currency);
-        }
+        };
+        var constructor = ExchangeRateProviderFactory.class.getDeclaredConstructor(Client.class, List.class);
+        constructor.setAccessible(true);
+        // in the order the desktop registers its providers
+        return new CurrencyConverterImpl(constructor.newInstance(client, List.of(fixture,
+                        new FixedExchangeRateProvider(), new SecurityBasedExchangeRateProvider())), term);
     }
 
     private static Map<String, Object> expected(Client client, CurrencyConverter converter)

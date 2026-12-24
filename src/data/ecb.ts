@@ -1,4 +1,4 @@
-import { UnsupportedCurrencyError, type EcbRates } from '../domain/rates';
+import type { EcbRates } from '../domain/rates';
 
 const DATA_URL = 'https://data-api.ecb.europa.eu/service/data/EXR';
 const DAY_MS = 86_400_000;
@@ -6,17 +6,22 @@ const DAY_MS = 86_400_000;
 const DAYS_BEFORE = 10;
 
 /**
- * Daily reference rates from `startDay` (epoch day) on, as published by the ECB. Fails without those of `needed`;
- * an `optional` currency that the ECB does not have is left out.
+ * Daily reference rates from `startDay` (epoch day) on, as published by the ECB; of a currency that has none since
+ * then, because it was discontinued before, the last one. Those the ECB does not have are left out.
  */
-export async function fetchEcbRates(needed: string[], startDay: number, optional: string[] = []): Promise<EcbRates> {
-  const currencies = [...needed, ...optional];
+export async function fetchEcbRates(currencies: string[], startDay: number): Promise<EcbRates> {
   if (currencies.length === 0) return {};
 
   const start = new Date((startDay - DAYS_BEFORE) * DAY_MS).toISOString().slice(0, 10);
-  const csv = await download(
-    `${DATA_URL}/D.${currencies.join('+')}.EUR.SP00.A?startPeriod=${start}&format=csvdata&detail=dataonly`,
-  );
+  const rates = await series(currencies, `startPeriod=${start}`);
+  const missing = currencies.filter((currency) => !rates[currency]);
+  if (missing.length) Object.assign(rates, await series(missing, `endPeriod=${start}&lastNObservations=1`));
+  for (const entries of Object.values(rates)) entries.sort((a, b) => a.day - b.day);
+  return rates;
+}
+
+async function series(currencies: string[], period: string): Promise<EcbRates> {
+  const csv = await download(`${DATA_URL}/D.${currencies.join('+')}.EUR.SP00.A?${period}&format=csvdata&detail=dataonly`);
 
   const [header = [], ...rows] = csv
     .split(/\r?\n/)
@@ -32,10 +37,6 @@ export async function fetchEcbRates(needed: string[], startDay: number, optional
     if (!rate || rate === 'NaN') continue;
     (rates[row[currencyColumn!]!] ??= []).push({ day: Date.parse(row[dayColumn!]!) / DAY_MS, rate });
   }
-  for (const currency of needed) {
-    if (!rates[currency]) throw new UnsupportedCurrencyError(currency);
-  }
-  for (const series of Object.values(rates)) series.sort((a, b) => a.day - b.day);
   return rates;
 }
 

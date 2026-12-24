@@ -157,15 +157,35 @@ describe('a currency without exchange rates', () => {
     expect(reviewable()).toBe(false);
   });
 
+  it('can be added when the file has its rates', async () => {
+    await openForm({
+      [FILE]: await desktopVersion((client) => {
+        client.securities.push(
+          ...create(PClientSchema, {
+            securities: [
+              { uuid: 'twd', name: 'Taiwan', currencyCode: 'TWD' },
+              { uuid: 'fx', name: 'USD/TWD', currencyCode: 'USD', targetCurrencyCode: 'TWD', prices: [{ date: 20000n, close: 3_200_000_000n }] },
+            ],
+          }).securities,
+        );
+      }),
+    });
+    await pick('Taiwan');
+    expect(screen.queryByText(/No hay tipo de cambio/)).toBeNull();
+    expect(reviewable()).toBe(true);
+    expect(value('1 TWD = ? EUR')).not.toBe('');
+  });
+
   it('keeps the loaded rates after saving a movement', async () => {
     const fake = await openForm({ [FILE]: await withCurrencies() });
     await pick('Peniques');
     await type('Participaciones', '1');
     await type('Precio (GBX)', '100');
     await click('Revisar');
+    const before = ecbCalls(fake).length;
     await click('Guardar');
     await saved();
-    expect(ecbCalls(fake)).toHaveLength(1);
+    expect(ecbCalls(fake)).toHaveLength(before);
     await click('Cartera');
     expect(await holdingsOfBrokerA()).toContain('Peniques');
   });
@@ -191,7 +211,6 @@ describe('a currency without exchange rates', () => {
     await click('Guardar');
 
     await see('No hay tipo de cambio para TWD');
-    expect(ecbCalls(fake)).toHaveLength(2);
     await click('Cartera');
     screen.getByTestId('total');
   });
@@ -656,6 +675,30 @@ describe('adding a movement', () => {
     expect(fake.calls.some((call) => call.url.includes('startPeriod=2024-02-24'))).toBe(true);
     expect(await holdingsOfBrokerA()).toContain('18,34567891');
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('takes the rates stored in the version just saved', async () => {
+    const withRate = (close: bigint) =>
+      desktopVersion((client) => {
+        client.securities.push(
+          ...create(PClientSchema, {
+            securities: [{ uuid: 'fx', name: 'EUR/USD', currencyCode: 'EUR', targetCurrencyCode: 'USD', prices: [{ date: 20000n, close }] }],
+          }).securities,
+        );
+      });
+    const fake = await openForm({ [FILE]: await withRate(125_000_000n) });
+    await click('Cartera');
+    const before = text(await screen.findByRole('region', { name: 'Cuentas' }, WAIT));
+    // 3822.86 US$ at 1.25
+    expect(before).toContain('3.058,29 €');
+    await click('Añadir');
+    await reviewPurchase();
+    fake.files[FILE] = await withRate(200_000_000n);
+    await click('Guardar');
+    await saved();
+
+    await click('Cartera');
+    expect(text(await screen.findByRole('region', { name: 'Cuentas' }, WAIT))).toContain('1.911,43 €');
   });
 
   it('asks for the rates of a currency that only the other version has', async () => {

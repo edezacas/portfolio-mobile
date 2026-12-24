@@ -1,4 +1,5 @@
-import type { PClient } from '../format/client_pb';
+import type { PClient, PSecurity } from '../format/client_pb';
+import { priceCursor } from './prices';
 
 /** Units of each currency for 1 EUR, ascending by epoch day. */
 export type EcbRates = Record<string, { day: number; rate: string }[]>;
@@ -22,8 +23,35 @@ export class UnsupportedCurrencyError extends Error {
   }
 }
 
-/** Currencies quoted in hundredths of an ECB currency. */
+/** The names under which the ECB has the currencies quoted in hundredths. */
 const MINOR_UNITS: Record<string, string> = { GBX: 'GBP', ILA: 'ILS', ZAC: 'ZAR' };
+const ecbName = (currency: string) => MINOR_UNITS[currency] ?? currency;
+
+/** Those of the history that the desktop downloads; the ECB's API also has remains of others. */
+const ECB_CURRENCIES = (
+  'AUD BGN BRL CAD CHF CNY CYP CZK DKK EEK GBP HKD HRK HUF IDR ILS INR ISK JPY KRW LTL LVL MTL MXN MYR NOK NZD ' +
+  'PHP PLN ROL RON RUB SEK SGD SIT SKK THB TRL TRY USD ZAR'
+).split(' ');
+
+/** The fixed rates of the desktop, as [from, to, rate]. */
+const FIXED_RATES: [string, string, string][] = [
+  ['EUR', 'ATS', '13.7603'],
+  ['EUR', 'BEF', '40.3399'],
+  ['EUR', 'DEM', '1.95583'],
+  ['EUR', 'ESP', '166.386'],
+  ['EUR', 'FIM', '5.94573'],
+  ['EUR', 'FRF', '6.55957'],
+  ['EUR', 'GRD', '340.75'],
+  ['EUR', 'IEP', '0.787564'],
+  ['EUR', 'ITL', '1936.27'],
+  ['EUR', 'LUF', '40.3399'],
+  ['EUR', 'NLG', '2.20371'],
+  ['EUR', 'PTE', '200.482'],
+  ['USD', 'AED', '3.6725'],
+  ['GBX', 'GBP', '0.01'],
+  ['ILA', 'ILS', '0.01'],
+  ['ZAC', 'ZAR', '0.01'],
+];
 
 export type TieRule = 'up' | 'down' | 'even';
 
@@ -37,63 +65,144 @@ export function divide(dividend: bigint, divisor: bigint, ties: TieRule): bigint
   return dividend < 0n ? quotient - 1n : quotient + 1n;
 }
 
-export function createConverter(ecb: EcbRates, termCurrency: string): Converter {
-  const cache = new Map<string, { day: number; rate: Rate }[]>();
+/** One step from a currency into another. */
+interface Step {
+  from: string;
+  to: string;
+  weight: number;
+  /** the currency whose ECB rates this step reads */
+  ecb?: string;
+  rate(day: number): Rate;
+}
 
-  /** The EUR->currency rate of the day, else of the previous one, else the first one. */
-  function lookup(currency: string, day: number): Rate {
-    let series = cache.get(currency);
-    if (!series) {
-      series = (ecb[currency] ?? []).map((entry) => ({ day: entry.day, rate: parseDecimal(entry.rate) }));
-      cache.set(currency, series);
-    }
-    if (series.length === 0) throw new UnsupportedCurrencyError(currency);
-
-    let low = 0;
-    let high = series.length - 1;
-    while (low < high) {
-      const middle = (low + high + 1) >> 1;
-      if (series[middle]!.day <= day) low = middle;
-      else high = middle - 1;
-    }
-    return series[low]!.rate;
-  }
-
-  function rate(day: number, currency: string): Rate {
-    if (currency === termCurrency) return { unscaled: 1n, scale: 0 };
-
-    const from = MINOR_UNITS[currency] ?? currency;
-    const to = MINOR_UNITS[termCurrency] ?? termCurrency;
-    let unscaled = 1n;
-    let scale = from === currency ? 0 : 2;
-    if (from !== to) {
-      if (from !== 'EUR') {
-        const inverse = lookup(from, day);
-        unscaled = divide(10n ** BigInt(10 + inverse.scale), inverse.unscaled, 'down');
-        scale += 10;
-      }
-      if (to !== 'EUR') {
-        const direct = lookup(to, day);
-        unscaled *= direct.unscaled;
-        scale += direct.scale;
-      }
-    }
-    if (to !== termCurrency) unscaled *= 100n;
-    return { unscaled, scale };
-  }
-
-  const converter: Converter = {
-    termCurrency,
-    rate,
-    convert(day, currency, amount) {
-      if (currency === termCurrency) return amount;
-      if (amount === 0n) return 0n;
-      const { unscaled, scale } = rate(day, currency);
-      return divide(amount * unscaled, 10n ** BigInt(scale), 'down');
+/**
+ * Every step there is, in the desktop's order (ECB, fixed, securities of the file), each followed by its inverse,
+ * which is heavier.
+ */
+function steps(ecb: [string, Step['rate']][], securities: PSecurity[]): Step[] {
+  const direct: Step[] = [
+    ...ecb.map(([currency, rate]) => ({ from: 'EUR', to: currency, weight: 2, ecb: currency, rate })),
+    ...FIXED_RATES.map(([from, to, value]) => {
+      const fixed = parseDecimal(value);
+      return { from, to, weight: 2, rate: () => fixed };
+    }),
+    ...securities.flatMap((security) => {
+      const { currencyCode: from, targetCurrencyCode: to, latest } = security;
+      const prices = security.prices.filter((price) => price.close !== 0n);
+      const newest = latest?.close ? latest : undefined;
+      // one without prices, for instance just created, must not stand in the way of another path
+      if (!from || !to || (prices.length === 0 && !newest)) return [];
+      const price = priceCursor({ prices, latest: newest });
+      return [{ from, to, weight: 1, rate: (day: number) => ({ unscaled: price(day).value, scale: 8 }) }];
+    }),
+  ];
+  return direct.flatMap((step) => [
+    step,
+    {
+      from: step.to,
+      to: step.from,
+      weight: step.weight + 2,
+      ecb: step.ecb,
+      rate: (day: number) => {
+        const { unscaled, scale } = step.rate(day);
+        return { unscaled: divide(10n ** BigInt(10 + scale), unscaled, 'down'), scale: 10 };
+      },
     },
-    with: (other) => (other === termCurrency ? converter : createConverter(ecb, other)),
-  };
-  return converter;
+  ]);
+}
+
+/** The lightest path from a currency to every other one it reaches, as the desktop picks it. */
+function pathsFrom(all: Step[], source: string): Map<string, Step[]> {
+  const paths = new Map<string, Step[]>([[source, []]]);
+  const weights = new Map([[source, 0]]);
+  const visited = new Set<string>();
+  for (;;) {
+    let node: string | undefined;
+    for (const [currency, weight] of weights) {
+      if (!visited.has(currency) && (node === undefined || weight < weights.get(node)!)) node = currency;
+    }
+    if (node === undefined) return paths;
+    visited.add(node);
+    for (const step of all) {
+      if (step.from !== node || visited.has(step.to)) continue;
+      const weight = weights.get(node)! + step.weight;
+      // only a strictly lighter path replaces the one found first
+      if (weight < (weights.get(step.to) ?? Infinity)) {
+        weights.set(step.to, weight);
+        paths.set(step.to, [...paths.get(node)!, step]);
+      }
+    }
+  }
+}
+
+/** `securities` are those of the file: the ones with a target currency are exchange rates. */
+export function createConverter(ecb: EcbRates, termCurrency: string, securities: PSecurity[] = []): Converter {
+  const series = Object.entries(ecb).flatMap(([currency, entries]): [string, Step['rate']][] => {
+    if (entries.length === 0) return [];
+    let parsed: { day: number; rate: Rate }[] | undefined;
+    /** The rate of the day, else of the previous one, else the first one. */
+    const lookup = (day: number) => {
+      parsed ??= entries.map((entry) => ({ day: entry.day, rate: parseDecimal(entry.rate) }));
+      let low = 0;
+      let high = parsed.length - 1;
+      while (low < high) {
+        const middle = (low + high + 1) >> 1;
+        if (parsed[middle]!.day <= day) low = middle;
+        else high = middle - 1;
+      }
+      return parsed[low]!.rate;
+    };
+    return [[currency, lookup]];
+  });
+  const all = steps(series, securities);
+  const found = new Map<string, Map<string, Step[]>>();
+
+  function paths(currency: string) {
+    let from = found.get(currency);
+    if (!from) found.set(currency, (from = pathsFrom(all, currency)));
+    return from;
+  }
+
+  function converterTo(term: string): Converter {
+    // every security of a currency asks for the same rate, and valuations go day by day: the last one is enough
+    const last = new Map<string, { day: number; rate: Rate }>();
+
+    /** The exact product of the steps of the path, which is the same on every day. */
+    function rate(day: number, currency: string): Rate {
+      if (currency === term) return { unscaled: 1n, scale: 0 };
+      const known = last.get(currency);
+      if (known?.day === day) return known.rate;
+
+      const path = paths(currency).get(term);
+      if (!path) {
+        throw new UnsupportedCurrencyError(ecbName(paths(currency).has('EUR') ? term : currency));
+      }
+      let unscaled = 1n;
+      let scale = 0;
+      for (const step of path) {
+        const next = step.rate(day);
+        unscaled *= next.unscaled;
+        scale += next.scale;
+      }
+      const found = { unscaled, scale };
+      last.set(currency, { day, rate: found });
+      return found;
+    }
+
+    const converter: Converter = {
+      termCurrency: term,
+      rate,
+      convert(day, currency, amount) {
+        if (currency === term) return amount;
+        if (amount === 0n) return 0n;
+        const { unscaled, scale } = rate(day, currency);
+        return divide(amount * unscaled, 10n ** BigInt(scale), 'down');
+      },
+      with: (other) => (other === term ? converter : converterTo(other)),
+    };
+    return converter;
+  }
+  return converterTo(termCurrency);
 }
 
 function parseDecimal(value: string): Rate {
@@ -102,31 +211,56 @@ function parseDecimal(value: string): Rate {
 }
 
 /**
- * The ECB currencies of a file. It cannot be valued without the `needed` ones: the base currency, those of the
- * transactions and those of the accounts and securities in them. The `optional` ones are of what nothing uses yet.
+ * The currencies of a file that need a rate into its base currency. It cannot be valued without the `needed` ones:
+ * those of the transactions and those of the accounts and securities in them. The `optional` ones are of what
+ * nothing uses yet.
  */
 export function requiredCurrencies(client: PClient): { needed: string[]; optional: string[] } {
   const used = new Set(
     client.transactions.flatMap((transaction) => [transaction.account, transaction.otherAccount, transaction.security]),
   );
   const all = [...client.accounts, ...client.securities];
-  const needed = ecbCurrencies([
-    client.baseCurrency,
+  const others = (currencies: (string | undefined)[]) =>
+    [...new Set(currencies)].filter(
+      (currency): currency is string => !!currency && currency !== client.baseCurrency,
+    );
+  const needed = others([
     ...all.filter((item) => used.has(item.uuid)).map((item) => item.currencyCode),
     ...client.transactions.flatMap((transaction) => [
       transaction.currencyCode,
       ...transaction.units.flatMap((unit) => [unit.currencyCode, unit.fxCurrencyCode]),
     ]),
   ]);
-  const optional = ecbCurrencies(all.map((item) => item.currencyCode)).filter((currency) => !needed.includes(currency));
+  const optional = others(all.map((item) => item.currencyCode)).filter((currency) => !needed.includes(currency));
   return { needed, optional };
 }
 
-/** As the ECB names them, without repetitions and without the euro, which needs no rate. */
-function ecbCurrencies(currencies: (string | undefined)[]): string[] {
-  const names = new Set(currencies.map((currency) => (currency ? (MINOR_UNITS[currency] ?? currency) : 'EUR')));
-  names.delete('EUR');
-  return [...names];
+/**
+ * The ECB currencies that some path between two currencies of the file reads, since movements are also converted
+ * between currencies other than the base one. `essential` if the needed ones cannot be valued as the desktop does
+ * without them.
+ */
+export function ecbRequest(client: PClient): { currencies: string[]; essential: boolean } {
+  const { needed, optional } = requiredCurrencies(client);
+  // only which steps exist matters here, not their rates
+  const all = steps(
+    ECB_CURRENCIES.map((currency) => [currency, () => ({ unscaled: 1n, scale: 0 })]),
+    client.securities,
+  );
+  const inFile = [client.baseCurrency, ...needed, ...optional];
+  const currencies = new Set<string>();
+  let essential = false;
+  for (const from of inFile) {
+    const paths = pathsFrom(all, from);
+    for (const to of inFile) {
+      for (const { ecb } of paths.get(to) ?? []) {
+        if (!ecb) continue;
+        currencies.add(ecb);
+        essential ||= to === client.baseCurrency && needed.includes(from);
+      }
+    }
+  }
+  return { currencies: [...currencies], essential };
 }
 
 /** The currency that keeps the converter from valuing `currency`, if any. */

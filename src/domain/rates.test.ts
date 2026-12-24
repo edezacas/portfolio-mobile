@@ -1,7 +1,17 @@
-import { create } from '@bufbuild/protobuf';
+import { readFileSync } from 'node:fs';
+import { create, type MessageInitShape } from '@bufbuild/protobuf';
 import { describe, expect, it } from 'vitest';
 import { PClientSchema, PTransaction_Type as Type } from '../format/client_pb';
-import { createConverter, missingRate, requiredCurrencies, UnsupportedCurrencyError, type EcbRates } from './rates';
+import { openPortfolioFile } from '../format/portfolioFile';
+import {
+  createConverter,
+  ecbRequest,
+  missingRate,
+  requiredCurrencies,
+  UnsupportedCurrencyError,
+  type EcbRates,
+  type Rate,
+} from './rates';
 
 const ecb: EcbRates = {
   USD: [
@@ -66,7 +76,7 @@ describe('rates', () => {
     expect(() => createConverter({ USD: [] }, 'EUR').convert(100, 'USD', 100n)).toThrow('USD');
   });
 
-  it('needs the currencies of the base, the transactions and what they touch; the rest are optional', () => {
+  it('needs a rate for the currencies of the transactions and what they touch; the rest are optional', () => {
     const client = create(PClientSchema, {
       baseCurrency: 'CHF',
       accounts: [
@@ -94,8 +104,9 @@ describe('rates', () => {
       ],
     });
     const { needed, optional } = requiredCurrencies(client);
-    expect(needed.sort()).toEqual(['CHF', 'DKK', 'GBP', 'NOK', 'PLN', 'SEK', 'USD']);
-    expect(optional.sort()).toEqual(['ILS', 'THB', 'ZAR']);
+    // the base currency needs none
+    expect(needed.sort()).toEqual(['DKK', 'GBX', 'NOK', 'PLN', 'SEK', 'USD']);
+    expect(optional.sort()).toEqual(['EUR', 'GBP', 'ILA', 'THB', 'ZAC']);
   });
 
   it('tells which currency a converter cannot value', () => {
@@ -107,5 +118,168 @@ describe('rates', () => {
     // an index has none
     expect(missingRate(toEur, '')).toBeUndefined();
     expect(missingRate(toEur, undefined)).toBeUndefined();
+  });
+});
+
+const PRICE = 100_000_000;
+type Security = MessageInitShape<typeof PClientSchema>['securities'];
+const quoted = (days: [number, number][]) => days.map(([date, value]) => ({ date: BigInt(date), close: BigInt(Math.round(value * PRICE)) }));
+/** A security that the desktop reads as the rates from `currencyCode` to `targetCurrencyCode`. */
+const series = (currencyCode: string, targetCurrencyCode: string, ...days: [number, number][]) => ({
+  currencyCode,
+  targetCurrencyCode,
+  prices: quoted(days),
+});
+const securities = (...list: NonNullable<Security>) => create(PClientSchema, { securities: list }).securities;
+
+/** As a plain number, to compare digit by digit whatever the scale. */
+function plain({ unscaled, scale }: Rate) {
+  const digits = unscaled.toString().padStart(scale + 1, '0');
+  const point = digits.length - scale;
+  return `${digits.slice(0, point)}.${digits.slice(point)}`.replace(/\.?0*$/, '');
+}
+
+describe('rates stored in the file', () => {
+  const rates: EcbRates = { USD: [{ day: 1, rate: '2' }], CHF: [{ day: 1, rate: '0.5' }] };
+  const eurUsd = series('EUR', 'USD', [10, 1.25]);
+  const usdTwd = series('USD', 'TWD', [10, 32]);
+  const rate = (from: string, to: string, day: number, ...list: NonNullable<Security>) =>
+    plain(createConverter(rates, to, securities(...list)).rate(day, from));
+
+  it('come before those of the ECB, also inverted', () => {
+    expect(rate('EUR', 'USD', 10, eurUsd)).toBe('1.25');
+    expect(rate('USD', 'EUR', 10, eurUsd)).toBe('0.8');
+  });
+
+  it('chain with each other and with the ECB, by the lightest path', () => {
+    // TWD to USD by the security (3) and on to EUR by the ECB (4)
+    expect(rate('TWD', 'EUR', 10, usdTwd)).toBe('0.015625');
+    // with both, neither step is the ECB's
+    expect(rate('TWD', 'EUR', 10, usdTwd, eurUsd)).toBe('0.025');
+    // two securities (2) before one series of the ECB (2) would be a tie: the ECB was there first
+    expect(rate('EUR', 'USD', 10, series('EUR', 'JPY', [1, 100]), series('JPY', 'USD', [1, 0.03]))).toBe('2');
+    // and the first of two securities of the same pair stays
+    expect(rate('EUR', 'USD', 10, eurUsd, series('EUR', 'USD', [10, 3]))).toBe('1.25');
+  });
+
+  it('are inverted with 10 decimals before they are multiplied', () => {
+    // 0.3333333333 squared, not 1/9
+    expect(rate('TWD', 'EUR', 10, series('EUR', 'USD', [1, 3]), series('USD', 'TWD', [1, 3]))).toBe(
+      '0.11111111108888888889',
+    );
+  });
+
+  it('take the price of the day, `latest` included', () => {
+    const withLatest = { ...series('EUR', 'USD', [10, 1.6]), latest: quoted([[20, 1.25]])[0] };
+    expect(rate('USD', 'EUR', 19, withLatest)).toBe('0.625');
+    expect(rate('USD', 'EUR', 20, withLatest)).toBe('0.8');
+  });
+
+  it('keep the same path on every day, also before the first price', () => {
+    expect(rate('USD', 'EUR', 5, eurUsd)).toBe('0.8');
+  });
+
+  it('count also when their security is retired', () => {
+    expect(rate('USD', 'EUR', 10, { ...eurUsd, isRetired: true })).toBe('0.8');
+  });
+
+  it.each([
+    ['no prices', []],
+    ['only prices of 0', [[10, 0]] as [number, number][]],
+  ])('leave the next path to a security with %s', (_, days) => {
+    expect(rate('USD', 'EUR', 10, series('EUR', 'USD', ...days))).toBe('0.5');
+  });
+
+  it('ignore a price of 0 among others', () => {
+    expect(rate('USD', 'EUR', 20, series('EUR', 'USD', [10, 1.25], [20, 0]))).toBe('0.8');
+    expect(rate('USD', 'EUR', 20, { ...eurUsd, latest: quoted([[20, 0]])[0] })).toBe('0.8');
+  });
+
+  it('serve the other converters made from this one', () => {
+    const toEur = createConverter(rates, 'EUR', securities(eurUsd));
+    expect(plain(toEur.with('USD').rate(10, 'EUR'))).toBe('1.25');
+  });
+
+  it('are those of the day and the term asked, whatever was asked before', () => {
+    const toEur = createConverter(rates, 'EUR', securities(series('EUR', 'USD', [10, 1.25], [20, 1.6])));
+    const toUsd = toEur.with('USD');
+    expect(plain(toEur.rate(10, 'CHF'))).toBe('2');
+    // 1 / 0.5 € and then 1.25 US$
+    expect(plain(toUsd.rate(10, 'CHF'))).toBe('2.5');
+    expect(plain(toEur.rate(10, 'CHF'))).toBe('2');
+    expect(plain(toUsd.rate(20, 'CHF'))).toBe('3.2');
+    expect(plain(toUsd.rate(10, 'CHF'))).toBe('2.5');
+  });
+
+  it('come with the fixed rates of the desktop', () => {
+    expect(rate('USD', 'AED', 10)).toBe('3.6725');
+    expect(rate('EUR', 'DEM', 10)).toBe('1.95583');
+    // 1/3.6725 and 1/2, each with 10 decimals
+    expect(rate('AED', 'EUR', 10)).toBe('0.1361470388');
+    expect(() => createConverter({}, 'EUR').rate(10, 'AED')).toThrow('No hay tipo de cambio para AED');
+  });
+
+  it('are never 1 for lack of a path', () => {
+    const toEur = createConverter(rates, 'EUR', securities(usdTwd));
+    expect(() => toEur.rate(10, 'SEK')).toThrow(UnsupportedCurrencyError);
+    expect(missingRate(toEur, 'TWD')).toBeUndefined();
+    expect(() => createConverter(rates, 'SEK', securities(usdTwd)).rate(10, 'TWD')).toThrow('SEK');
+  });
+});
+
+describe('what is asked to the ECB', () => {
+  const request = (
+    { baseCurrency = 'EUR', used = [] as string[], unused = [] as string[] },
+    ...list: NonNullable<Security>
+  ) => {
+    const result = ecbRequest(
+      create(PClientSchema, {
+        baseCurrency,
+        accounts: [...used.map((currencyCode) => ({ uuid: `used-${currencyCode}`, currencyCode })), ...unused.map((currencyCode) => ({ currencyCode }))],
+        securities: list,
+        transactions: used.map((currencyCode) => ({ account: `used-${currencyCode}`, currencyCode })),
+      }),
+    );
+    return { currencies: result.currencies.sort(), essential: result.essential };
+  };
+
+  it('is what the paths of the file use, intermediate currencies included', () => {
+    expect(request({ used: ['AED'] })).toEqual({ currencies: ['USD'], essential: true });
+    expect(request({ used: ['TWD'] }, series('USD', 'TWD', [1, 32]))).toEqual({ currencies: ['USD'], essential: true });
+    expect(request({ baseCurrency: 'CHF', used: ['EUR'] })).toEqual({ currencies: ['CHF'], essential: true });
+  });
+
+  it('is nothing when the file or the fixed rates have it all, or nobody does', () => {
+    const nothing = { currencies: [], essential: false };
+    expect(request({ used: ['USD'] }, series('EUR', 'USD', [1, 1.25]))).toEqual(nothing);
+    expect(request({ used: ['TWD'] })).toEqual(nothing);
+    expect(request({ baseCurrency: 'GBP', used: ['GBX'] })).toEqual(nothing);
+  });
+
+  it('covers the paths between currencies of the file, not only those to its base', () => {
+    // to GBP the dollar goes by the security, but from EUR to USD the ECB is shorter
+    const usdGbp = series('USD', 'GBP', [1, 0.8]);
+    expect(request({ baseCurrency: 'GBP', used: ['EUR', 'USD'] }, usdGbp)).toEqual({
+      currencies: ['GBP', 'USD'],
+      essential: true,
+    });
+  });
+
+  it('can be done without when only what nothing uses needs it', () => {
+    expect(request({ unused: ['USD'] })).toEqual({ currencies: ['USD'], essential: false });
+  });
+});
+
+describe('rates as the desktop chooses them', () => {
+  const json = (name: string) => JSON.parse(readFileSync(`test/fixtures/${name}`, 'utf8'));
+
+  it('gives every rate digit by digit', async () => {
+    const bytes = new Uint8Array(readFileSync('test/fixtures/fx.portfolio'));
+    const { client } = await openPortfolioFile(bytes, 'contraseña-ñ1');
+    const converter = createConverter(json('fx-rates.json'), 'EUR', client.securities);
+    const expected: { from: string; to: string; day: number; rate: string }[] = json('fx.json').rates;
+
+    const found = expected.map((entry) => ({ ...entry, rate: plain(converter.with(entry.to).rate(entry.day, entry.from)) }));
+    expect(found).toEqual(expected);
   });
 });
