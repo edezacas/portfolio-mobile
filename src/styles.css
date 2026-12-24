@@ -147,7 +147,8 @@ button:disabled {
     max(20px, env(safe-area-inset-left));
 }
 
-.top > button {
+.top > button,
+.top [aria-expanded] {
   padding: 0;
   background: none;
   font-size: 1.25rem;

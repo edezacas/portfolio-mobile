@@ -155,8 +155,9 @@ pnpm oracle dump <fichero> <contraseña>
 
 - Solo ficheros binarios, con o sin contraseña. Los XML, cifrados o no, hay que guardarlos como binario en el
   escritorio (menú Archivo > Guardar como).
-- Cada petición al BCE, que trae el historial completo de las divisas del fichero, se abandona a los 60 segundos: sin
-  tipos ya descargados que sirvan para el fichero, este no se abre hasta que el servicio responda.
+- El BCE responde a veces en un instante y a veces tarda casi un minuto, también si se le piden solo unos días. Cada
+  petición, que trae el historial completo de las divisas del fichero, se abandona a los 60 segundos: sin tipos ya
+  descargados que sirvan para el fichero, este no se abre hasta que el servicio responda.
 - Los valores nuevos se crean en el escritorio.
 - Un fichero con movimientos en una moneda sin tipo de cambio (ni en el fichero, ni del BCE, ni fijo) no se puede
   abrir; si solo la usan valores o cuentas sin movimientos, se abre, pero no se comparan ni se les añaden

@@ -694,6 +694,21 @@ describe('a file that fails', () => {
   });
 });
 
+describe('menu', () => {
+  it('closes when touching outside it', async () => {
+    fakeDropbox({ [PLAIN]: fixture('basic-plain.portfolio') });
+    chosen(PLAIN);
+    open();
+    await total();
+    await click('Menú');
+    await button('Acerca de');
+
+    await user.click(screen.getByTestId('total'));
+    expect(screen.queryByRole('button', { name: 'Acerca de' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Menú' }).getAttribute('aria-expanded')).toBe('false');
+  });
+});
+
 describe('refreshing', () => {
   it('downloads the active file again, keeping what is shown if that fails', async () => {
     const fake = fakeDropbox({ [BASIC]: await encryptPortfolio(deposit(100n), PASSWORD), [MULTI]: fixture('multi.portfolio') });
@@ -947,7 +962,8 @@ describe('a slow or unavailable ECB', () => {
   afterEach(() => void vi.restoreAllMocks());
 
   const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
-  const updating = () => screen.queryByText('Actualizando…');
+  const WAITING = 'Esperando los tipos de cambio del BCE…';
+  const updating = () => screen.queryByText(/^Actualizando…$|^Esperando los tipos/);
   const settled = () => waitFor(() => expect(updating()).toBeNull());
 
   async function reopen(app?: ReturnType<typeof open>) {
@@ -1000,7 +1016,9 @@ describe('a slow or unavailable ECB', () => {
     await reopen();
 
     expect(await total()).toBe(AT_125);
-    screen.getByText('Actualizando…');
+    // the file itself is already up to date
+    screen.getByText(WAITING);
+    expect(screen.queryByText('Actualizando…')).toBeNull();
     expect(screen.queryByText(/Se usan los del BCE/)).toBeNull();
     await late.release();
     await waitFor(async () => expect(await total()).toBe(AT_2));
@@ -1019,7 +1037,9 @@ describe('a slow or unavailable ECB', () => {
     fake.intercept = hanging;
     await reopen();
     expect(await total()).toBe(AT_125);
-    screen.getByText('Actualizando…');
+    // the file itself is already up to date
+    screen.getByText(WAITING);
+    expect(screen.queryByText('Actualizando…')).toBeNull();
     await waitFor(() => expect(fake.calls.filter(isEcb)).toHaveLength(2));
 
     await pass(60_000);
@@ -1035,7 +1055,7 @@ describe('a slow or unavailable ECB', () => {
       return ecb(usd('2'))(call);
     };
     await click('Reintentar');
-    await see('Actualizando…');
+    await see(WAITING);
     // still true while nothing newer has arrived
     screen.getByText(notice('23/12/2025'));
     await late.release();

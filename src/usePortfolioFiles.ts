@@ -16,7 +16,8 @@ import type { Draft } from './screens/AddMovement';
 import { isEncrypted, openPortfolioFile, PortfolioFileError, type PortfolioFile } from './format/portfolioFile';
 
 export interface FileState {
-  loading: boolean;
+  /** 'rates' when the file itself is up to date and only newer exchange rates are awaited */
+  loading: boolean | 'rates';
   needsPassword?: boolean;
   error?: string;
   /** of the previous content while a new one is loading or could not be obtained; gone if it cannot be shown */
@@ -133,9 +134,9 @@ export function usePortfolioFiles({
     }
     // a file that needs no ECB rate has nothing to update
     const covered = !!fallback && currencies.length > 0 && covers(old!);
-    const done = (converter: Converter, ratesUntil?: number, loading = false) =>
+    const done = (converter: Converter, ratesUntil?: number, loading: FileState['loading'] = false) =>
       patch(path, { loading, data: { client, converter, ratesUntil } });
-    const showOld = (loading?: boolean) =>
+    const showOld = (loading?: FileState['loading']) =>
       done(fallback!, slot.update === 'failed' ? publishedUntil(old!.ecb) : undefined, loading);
 
     patch(path, { needsPassword: false, error: undefined });
@@ -143,7 +144,7 @@ export function usePortfolioFiles({
     if (covered) {
       // so that a save in the meantime has them
       slot.rates = old;
-      showOld(true);
+      showOld('rates');
     } else patch(path, { loading: true });
 
     try {

@@ -42,6 +42,17 @@ function Session({ appKey }: { appKey: string }) {
   const [comparing, setComparing] = useState(false);
   const [adding, setAdding] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const menu = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const closeOutside = (event: PointerEvent) => {
+      if (!menu.current?.contains(event.target as Node)) setMenuOpen(false);
+    };
+    document.addEventListener('pointerdown', closeOutside);
+    return () => document.removeEventListener('pointerdown', closeOutside);
+  }, [menuOpen]);
+
   const [period, setPeriod] = useState<Period>('YTD');
   const portfolios = usePortfolioFiles({
     dropbox,
@@ -125,25 +136,27 @@ function Session({ appKey }: { appKey: string }) {
           ) : (
             <h1 className="file ellipsis">{shortName(files[0]!.name)}</h1>
           )}
-          <button type="button" aria-label="Menú" aria-expanded={menuOpen} onClick={() => setMenuOpen(!menuOpen)}>
-            ⋮
-          </button>
-          {menuOpen && (
-            <div className="menu card">
-              <button type="button" onClick={() => choose(() => portfolios.reload(path))}>
-                Actualizar
-              </button>
-              <button type="button" onClick={() => choose(() => setChoosing(true))}>
-                Cambiar ficheros
-              </button>
-              <button type="button" onClick={() => choose(() => setAboutOpen(true))}>
-                Acerca de
-              </button>
-              <button type="button" onClick={() => choose(signOut)}>
-                Desconectar Dropbox
-              </button>
-            </div>
-          )}
+          <div ref={menu}>
+            <button type="button" aria-label="Menú" aria-expanded={menuOpen} onClick={() => setMenuOpen(!menuOpen)}>
+              ⋮
+            </button>
+            {menuOpen && (
+              <div className="menu card">
+                <button type="button" onClick={() => choose(() => portfolios.reload(path))}>
+                  Actualizar
+                </button>
+                <button type="button" onClick={() => choose(() => setChoosing(true))}>
+                  Cambiar ficheros
+                </button>
+                <button type="button" onClick={() => choose(() => setAboutOpen(true))}>
+                  Acerca de
+                </button>
+                <button type="button" onClick={() => choose(signOut)}>
+                  Desconectar Dropbox
+                </button>
+              </div>
+            )}
+          </div>
         </header>
       )}
 
@@ -154,7 +167,11 @@ function Session({ appKey }: { appKey: string }) {
             <p>Movimiento guardado</p>
           </div>
         )}
-        {loading && <p role="status">{data ? 'Actualizando…' : 'Cargando…'}</p>}
+        {loading && (
+          <p role="status">
+            {loading === 'rates' ? 'Esperando los tipos de cambio del BCE…' : data ? 'Actualizando…' : 'Cargando…'}
+          </p>
+        )}
         {needsPassword ? (
           <Unlock key={path} error={fileError} onUnlock={(password) => portfolios.unlock(path, password)} />
         ) : (
