@@ -1,11 +1,15 @@
-// Cloudflare Worker that serves the app as static files; scripts/deploy.sh publishes it.
+// Cloudflare Worker that serves the app as static files, and runs a script only for the requests that match none of
+// them: the quotes. scripts/deploy.sh publishes it.
 // Its address must not change: Dropbox sends the user back to it, and each phone keeps
 // the connection and the chosen files in website storage tied to it.
 {
   // The account comes from CLOUDFLARE_ACCOUNT_ID, which the script requires.
   "name": "app",
+  "main": "worker/index.ts",
   "compatibility_date": "2026-12-04",
   "assets": { "directory": "./dist" },
+  // nothing is kept of what each user asks for
+  "observability": { "enabled": false },
   "workers_dev": true,
   // a preview is another address, unknown to Dropbox and with its own empty storage
   "preview_urls": false

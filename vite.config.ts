@@ -1,7 +1,9 @@
+import { text } from 'node:stream/consumers';
 import react from '@vitejs/plugin-react';
 import { loadEnv, type Plugin } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 import { defineConfig } from 'vitest/config';
+import worker from './worker/index';
 
 const CSP = [
   "default-src 'self'",
@@ -19,11 +21,26 @@ const contentSecurityPolicy: Plugin = {
   ],
 };
 
+/** Runs the proxy of the published app in the development server. */
+const quotes: Plugin = {
+  name: 'quotes',
+  configureServer: ({ middlewares, config }) => {
+    middlewares.use(`${config.base}quotes`, async (request, response) => {
+      const { method, headers } = request;
+      const body = method === 'POST' ? await text(request) : undefined;
+      const init = { method, body, headers: { Origin: headers.origin ?? '' } };
+      const answer = await worker.fetch(new Request(`http://${headers.host}/quotes`, init));
+      response.writeHead(answer.status, Object.fromEntries(answer.headers)).end(await answer.text());
+    });
+  },
+};
+
 export default defineConfig(({ mode }) => ({
   base: loadEnv(mode, process.cwd()).VITE_BASE || '/',
   plugins: [
     react(),
     contentSecurityPolicy,
+    quotes,
     // no runtime caching: only the app's own files are kept, never an answer of Dropbox or the ECB.
     // A new version waits until the user accepts it in the app, or closes it.
     VitePWA({
@@ -50,5 +67,5 @@ export default defineConfig(({ mode }) => ({
       },
     }),
   ],
-  test: { include: ['src/**/*.test.{ts,tsx}'], setupFiles: ['src/testing/setup.ts'] },
+  test: { include: ['{src,worker}/**/*.test.{ts,tsx}'], setupFiles: ['src/testing/setup.ts'] },
 }));

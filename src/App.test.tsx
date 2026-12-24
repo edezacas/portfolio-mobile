@@ -8,6 +8,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { version } from '../package.json';
 import { App } from './App';
 import { PClientSchema, PTransaction_Type as Type, type PClient } from './format/client_pb';
+import { openPortfolioFile } from './format/portfolioFile';
 import {
   encryptPortfolio,
   fakeAbortTimeout,
@@ -1008,6 +1009,163 @@ describe('disconnecting', () => {
     await waitFor(() => expect(localStorage.length).toBe(0));
     expect(fake.calls.some((call) => call.url.endsWith('/token/revoke'))).toBe(true);
     expect(screen.queryByTestId('total')).toBeNull();
+  });
+});
+
+describe('prices from Yahoo', () => {
+  const day = (date: string) => BigInt(Date.parse(date) / 86_400_000);
+  const isQuotes = (call: Call) => call.url.endsWith('/quotes');
+  const WAITING = 'Esperando los precios de Yahoo…';
+  /** 10 ACME and 10 Umbrella, both at 100 € on 22 December. */
+  const FROM_FILE = '2.000,00 €';
+
+  function held(feed = 'YAHOO') {
+    const security = (uuid: string, tickerSymbol: string) => ({
+      uuid,
+      name: uuid,
+      currencyCode: 'EUR',
+      tickerSymbol,
+      feed,
+      prices: [{ date: day('2025-12-22'), close: 10_000_000_000n }],
+    });
+    const delivery = (security: string) => ({
+      type: Type.INBOUND_DELIVERY,
+      portfolio: 'depot',
+      security,
+      currencyCode: 'EUR',
+      amount: 100_000n,
+      shares: 1_000_000_000n,
+      date: timestampFromDate(new Date('2025-12-22T00:00Z')),
+    });
+    return emptyClient({
+      accounts: [{ uuid: 'cash', name: 'Caja', currencyCode: 'EUR' }],
+      portfolios: [{ uuid: 'depot', name: 'Depósito', referenceAccount: 'cash' }],
+      securities: [security('ACME', 'ACME.DE'), security('Umbrella', 'UMB.DE')],
+      transactions: [delivery('ACME'), delivery('Umbrella')],
+    });
+  }
+
+  const chart = (close: number) =>
+    JSON.stringify({
+      chart: {
+        result: [
+          {
+            meta: {
+              currency: 'EUR',
+              regularMarketTime: Date.parse('2025-12-24T10:00Z') / 1000,
+              exchangeTimezoneName: 'Europe/Berlin',
+              regularMarketPrice: close,
+            },
+            timestamp: [Date.parse('2025-12-24T08:00Z') / 1000],
+            indicators: { quote: [{ close: [close] }] },
+          },
+        ],
+      },
+    });
+  const answers =
+    (...texts: (string | null)[]) =>
+    (call: Call) =>
+      isQuotes(call) ? Response.json(texts) : undefined;
+
+  async function opened(intercept: (call: Call) => Response | undefined | Promise<Response | undefined>, client = held()) {
+    const fake = fakeDropbox({ [BASIC]: await encryptPortfolio(client, PASSWORD) });
+    fake.intercept = intercept;
+    chosen(BASIC);
+    open();
+    await unlock(PASSWORD);
+    return fake;
+  }
+  const settled = () => waitFor(() => expect(screen.queryByText(WAITING)).toBeNull());
+
+  it('shows the figures of the file at once, and then those with the new prices', async () => {
+    const late = gate();
+    const fake = await opened(async (call) => {
+      if (!isQuotes(call)) return undefined;
+      await late.held;
+      return Response.json([chart(110), chart(120)]);
+    });
+    expect(await total()).toBe(FROM_FILE);
+    await see(WAITING);
+    screen.getByText('Precios a 22/12/2025');
+
+    await late.release();
+    await waitFor(async () => expect(await total()).toBe('2.300,00 €'));
+    await settled();
+    screen.getByText('Precios a 24/12/2025');
+    // the performance follows
+    expect(screen.getByTestId('gain').textContent!.replace(/\s/g, ' ')).toContain('+300,00 €');
+
+    const [call, ...others] = fake.calls.filter(isQuotes);
+    expect(JSON.parse(call!.body)).toEqual([['ACME.DE', '1mo'], ['UMB.DE', '1mo']]);
+    expect(others).toEqual([]);
+    expect(fake.uploads()).toEqual([]);
+  });
+
+  it('says which prices could not be updated, and uses those of the file for them', async () => {
+    const fake = await opened(answers(chart(110), null));
+    await see('No se han podido actualizar los precios de Umbrella. Se usan los últimos disponibles.');
+    expect(await total()).toBe('2.100,00 €');
+
+    fake.intercept = answers(chart(110), chart(120));
+    await click('Reintentar');
+    await waitFor(async () => expect(await total()).toBe('2.300,00 €'));
+    await settled();
+    expect(screen.queryByText(/No se han podido actualizar los precios/)).toBeNull();
+  });
+
+  it.each([
+    ['fails', () => new Response('', { status: 502 })],
+    ['is not there', () => new Response('<html>', { headers: { 'Content-Type': 'text/html' } })],
+    ['cannot be reached', () => Promise.reject(new TypeError('offline'))],
+  ])('keeps the prices of the file, with a notice, when the proxy %s', async (_, answer) => {
+    await opened((call) => (isQuotes(call) ? answer() : undefined));
+    await see('No se han podido actualizar los precios. Se usan los últimos disponibles.');
+    expect(await total()).toBe(FROM_FILE);
+  });
+
+  it('still takes the awaited prices when a refresh meanwhile fails', async () => {
+    const late = gate();
+    let offline = false;
+    await opened(async (call) => {
+      if (offline && call.url.endsWith('/download')) throw new TypeError('offline');
+      if (!isQuotes(call)) return undefined;
+      await late.held;
+      return Response.json([chart(110), chart(120)]);
+    });
+    await see(WAITING);
+    offline = true;
+    await menu('Actualizar');
+    await button('Reintentar');
+    await late.release();
+    await waitFor(async () => expect(await total()).toBe('2.300,00 €'));
+    await settled();
+  });
+
+  it('asks for nothing when no security takes its prices from Yahoo', async () => {
+    const fake = await opened(() => undefined, held('MANUAL'));
+    expect(await total()).toBe(FROM_FILE);
+    expect(fake.calls.filter(isQuotes)).toEqual([]);
+    expect(screen.queryByText(WAITING)).toBeNull();
+  });
+
+  it('proposes the new price for a movement, keeps the prices after saving it, and does not save them', async () => {
+    const fake = await opened(answers(chart(110), chart(120)));
+    await waitFor(async () => expect(await total()).toBe('2.300,00 €'));
+    await click('Añadir');
+    await click('ACME');
+    expect(screen.getByLabelText<HTMLInputElement>('Precio (EUR)').value).toBe('110');
+    await user.type(screen.getByLabelText('Participaciones'), '1');
+    await click('Revisar');
+    await click('Guardar');
+    await see('Movimiento guardado');
+    // one more share, paid from the account
+    await waitFor(async () => expect(await total()).toBe('2.300,00 €'));
+    expect(fake.calls.filter(isQuotes)).toHaveLength(1);
+
+    const { client } = await openPortfolioFile(fake.files[BASIC]!, PASSWORD);
+    expect(client.transactions).toHaveLength(3);
+    expect(client.securities.map((security) => security.prices.length)).toEqual([1, 1]);
+    expect(client.securities.some((security) => security.latest)).toBe(false);
   });
 });
 

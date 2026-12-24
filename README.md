@@ -2,7 +2,7 @@
 
 Aplicación web instalable para el móvil, compañera simplificada del escritorio
 [Portfolio Performance](https://www.portfolio-performance.info/) 0.91. Lee y escribe tus ficheros `.portfolio`
-de Dropbox. No tiene servidor: todo ocurre en el navegador.
+de Dropbox. Todo ocurre en el navegador, salvo pedir las cotizaciones a Yahoo Finance.
 
 ## Qué hace y qué no
 
@@ -14,12 +14,14 @@ Hace:
   Al tocar la gráfica se lee lo ganado hasta ese día; el total es siempre el actual.
 - **Comparar**: la rentabilidad de la cartera frente a otros valores del fichero, o solo su ganancia en dinero.
 - **Añadir**: una compra o una venta, que se guarda en el propio fichero.
+- Pone al día los precios de los valores que en el escritorio usan Yahoo Finance, también los días que falten. Solo se
+  ven en la aplicación: no se guardan en el fichero.
 
 No hace:
 
 - No crea valores, cuentas ni carteras, ni edita o borra movimientos.
 - No registra dividendos, ingresos, traspasos ni otros tipos de movimiento.
-- No descarga cotizaciones: usa las que el escritorio guardó en el fichero.
+- No descarga cotizaciones de otras fuentes: para esos valores usa las que el escritorio guardó en el fichero.
 
 **Antes de guardar un movimiento, cierra el fichero en el escritorio.** Si lo tienes abierto y lo guardas allí,
 el movimiento añadido en el móvil se pierde. Al volver a abrirlo en el escritorio, el movimiento aparece.
@@ -96,6 +98,9 @@ VITE_BASE=/portfolio/ pnpm build
 `public/_headers` contiene cabeceras de seguridad que solo entienden Cloudflare y Netlify; en otro alojamiento hay que
 configurarlas aparte.
 
+Los precios de Yahoo necesitan además el programa de `worker/`, que Cloudflare ejecuta junto a la aplicación. Sin él, se
+usan los del fichero y la aplicación avisa de que no ha podido actualizarlos.
+
 ## Instalarla en el móvil
 
 Abre la dirección HTTPS y:
@@ -118,6 +123,9 @@ Dropbox guarda el historial: en [dropbox.com](https://www.dropbox.com), busca el
   escritorio (menú Archivo > Guardar como).
 - Los tipos de cambio del BCE pueden tardar hasta un minuto. Mientras tanto se usan los últimos descargados; la primera
   vez que se abre un fichero que los necesita, hay que esperar a que el servicio responda.
+- Yahoo no ofrece un servicio oficial de cotizaciones y puede dejar de responder; entonces se usan los últimos precios
+  disponibles, con un aviso. Con precios nuevos, las cifras no coinciden con las del escritorio hasta que este actualice
+  los suyos.
 - Un fichero con movimientos en una moneda sin tipo de cambio (ni en el fichero, ni del BCE, ni fijo) no se puede
   abrir; si solo la usan valores o cuentas sin movimientos, se abre, pero no se comparan ni se les añaden
   movimientos aquí.

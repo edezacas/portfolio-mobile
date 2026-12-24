@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { fetchEcbRates } from './data/ecb';
 import { loadRates, storeRates, type Rates } from './data/storedRates';
+import { fetchQuotes } from './data/yahoo';
 import type { Period } from './domain/period';
+import { quoteRequests, withQuotes, type Quotes } from './domain/quotes';
 import {
   createConverter,
   ecbRequest,
@@ -14,6 +16,7 @@ import { DropboxError, type Dropbox } from './dropbox/files';
 import type { PClient } from './format/client_pb';
 import type { Draft } from './screens/AddMovement';
 import { isEncrypted, openPortfolioFile, PortfolioFileError, type PortfolioFile } from './format/portfolioFile';
+import { todayDay } from './ui/formatters';
 
 export interface FileState {
   /** 'rates' when the file itself is up to date and only newer exchange rates are awaited */
@@ -22,10 +25,13 @@ export interface FileState {
   error?: string;
   /** of the previous content while a new one is loading or could not be obtained; gone if it cannot be shown */
   data?: {
+    /** with the prices of Yahoo, which are only to be shown: a save starts from the file itself */
     client: PClient;
     converter: Converter;
     /** set when the rates could not be updated: the day the ECB rates in use reach */
     ratesUntil?: number;
+    /** the prices of Yahoo that could not be updated; undefined while they are awaited */
+    unpriced?: { names: string[]; all: boolean };
   };
 }
 
@@ -64,6 +70,12 @@ interface Slot {
   rates?: Rates;
   /** how the latest request for rates ended; unset while the rates in use await one */
   update?: 'done' | 'failed';
+  /** identifies the content on screen, which outlives a refresh that fails; unset when it is hidden */
+  shown?: symbol;
+  /** the prices obtained from Yahoo, by security */
+  quotes: Map<string, Quotes>;
+  /** how the latest request for them ended; unset while it is under way */
+  unpriced?: { names: string[]; all: boolean };
 }
 
 const FILE_ERRORS: Record<PortfolioFileError['reason'], string> = {
@@ -120,24 +132,53 @@ export function usePortfolioFiles({
     // those in memory are never older than the stored ones, which a full storage leaves behind
     const old = reuse || (slot.rates && covers(slot.rates)) ? slot.rates : loadRates(path);
     /** Always from this content, whose own exchange rates may have changed. Fails if it cannot be valued. */
-    const convert = (ecb: EcbRates) => {
-      const converter = createConverter(ecb, client.baseCurrency, client.securities);
+    const convert = (ecb: EcbRates, { securities } = client) => {
+      const converter = createConverter(ecb, client.baseCurrency, securities);
       // whether there is a rate does not depend on the day
       for (const currency of requiredCurrencies(client).needed) converter.rate(0, currency);
       return converter;
     };
-    let fallback: Converter | undefined;
+    let fallback: EcbRates | undefined;
     try {
-      fallback = old && convert(old.ecb);
+      if (old && convert(old.ecb)) fallback = old.ecb;
     } catch {
       // the old rates do not cover the new content
     }
     // a file that needs no ECB rate has nothing to update
     const covered = !!fallback && currencies.length > 0 && covers(old!);
-    const done = (converter: Converter, ratesUntil?: number, loading: FileState['loading'] = false) =>
-      patch(path, { loading, data: { client, converter, ratesUntil } });
+    const shown = (slot.shown = Symbol());
+    // shown again when the prices arrive, before or after the rates
+    let render = () => {};
+    const done = (ecb: EcbRates, ratesUntil?: number, loading: FileState['loading'] = false) => {
+      render = () => {
+        const priced = withQuotes(client, slot.quotes);
+        const converter = convert(ecb, priced);
+        patch(path, { data: { client: priced, converter, ratesUntil, unpriced: slot.unpriced } });
+      };
+      patch(path, { loading });
+      render();
+    };
     const showOld = (loading?: FileState['loading']) =>
       done(fallback!, slot.update === 'failed' ? publishedUntil(old!.ecb) : undefined, loading);
+
+    // after a save the prices are still good, unless it overtook the request for them
+    if (!reuse || !slot.unpriced) {
+      slot.unpriced = undefined;
+      const requests = quoteRequests(client, todayDay());
+      const updated = (quotes: Map<string, Quotes>) => {
+        for (const [uuid, own] of quotes) slot.quotes.set(uuid, own);
+        const names = requests.filter(({ uuid }) => !quotes.has(uuid)).map(({ name }) => name);
+        slot.unpriced = { names, all: quotes.size === 0 };
+      };
+      if (requests.length === 0) updated(new Map());
+      else {
+        void fetchQuotes(requests, todayDay()).then((quotes) => {
+          if (slots.current.get(path) !== slot || slot.shown !== shown) return;
+          updated(quotes);
+          render();
+        });
+      }
+    }
 
     patch(path, { needsPassword: false, error: undefined });
     if (covered && reuse && slot.update === 'done') return showOld();
@@ -155,13 +196,14 @@ export function usePortfolioFiles({
         if (essential || covered) throw error;
       }
       if (!latest()) return;
-      const converter = convert(ecb ?? {});
+      // fails here, before anything is stored, if it cannot be valued
+      convert(ecb ?? {});
       slot.update = ecb ? 'done' : 'failed';
       if (ecb) {
         slot.rates = { ecb, asked: currencies };
         if (currencies.length) storeRates(path, slot.rates);
       }
-      done(converter);
+      done(ecb ?? {});
     } catch (error) {
       if (!latest()) return;
       slot.update = 'failed';
@@ -206,6 +248,7 @@ export function usePortfolioFiles({
       }
       if (file) await show(path, latest, file);
       else {
+        slot.shown = undefined;
         const error = reason ? FILE_ERRORS[reason] : 'No se ha podido abrir el fichero.';
         patch(path, { loading: false, needsPassword: false, error, data: undefined });
       }
@@ -213,6 +256,7 @@ export function usePortfolioFiles({
     }
 
     slot.locked = true;
+    slot.shown = undefined;
     slot.password = undefined;
     patch(path, {
       loading: false,
@@ -229,7 +273,7 @@ export function usePortfolioFiles({
   }
 
   async function load(path: string) {
-    const slot = slots.current.get(path) ?? { ticket: 0 };
+    const slot: Slot = slots.current.get(path) ?? { ticket: 0, quotes: new Map() };
     slots.current.set(path, slot);
     const latest = start(path, slot);
     slot.locked = false;

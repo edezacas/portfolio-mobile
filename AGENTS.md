@@ -4,7 +4,7 @@
 
 Installable web app (PWA) for the phone, a simplified companion of the Portfolio Performance 0.91 desktop app. It reads
 the user's binary `.portfolio` files from Dropbox, shows holdings and performance, and appends purchases and sales.
-There is no server: everything runs in the browser.
+Everything runs in the browser, except a small Cloudflare Worker that asks Yahoo for prices.
 
 `README.md` (in Spanish) has the scope, the setup and the known limits. `docs/decisions/` has the reasons behind the
 choices that the code cannot explain: read the ones on the subject before changing what the app does.
@@ -37,8 +37,9 @@ written.
 
 - `src/format/`: the `.portfolio` container (encryption, zip, protobuf)
 - `src/domain/`: pure calculations
-- `src/data/`: ECB rates and saving a movement
+- `src/data/`: ECB rates, Yahoo prices and saving a movement
 - `src/usePortfolioFiles.ts`: state of the open files: download, unlock, rates, drafts
+- `worker/`: the proxy for Yahoo, which runs in Cloudflare and, through `vite.config.ts`, in `pnpm dev`
 - `src/testing/`: Vitest setup and the fake Dropbox and ECB
 - `oracle/`: Java program that runs the real desktop core, the reference for the tests
 
@@ -48,6 +49,7 @@ written.
   purpose, so do not simplify them without checking against the oracle.
 - The files are the user's real data. Saving only appends to the original protobuf bytes, never re-encodes them, and
   uploads against the downloaded Dropbox revision so that a newer version is never overwritten.
+- The `client` that the screens get carries prices from Yahoo that are not in the file. Never write it back.
 - File passwords and the Dropbox access token stay in memory. Do not persist or log them.
 - Never commit a real portfolio, only the synthetic ones in `test/fixtures/`.
 - `test/fixtures/` and `src/format/client_pb.ts` are generated. Do not edit them by hand; the command for the second is

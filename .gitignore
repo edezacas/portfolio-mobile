@@ -1,6 +1,7 @@
 node_modules
 dist
 dist-e2e
+.wrangler
 .env.local
 test-results
 playwright-report

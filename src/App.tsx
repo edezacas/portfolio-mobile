@@ -185,6 +185,7 @@ function Session({ appKey }: { appKey: string }) {
             {loading === 'rates' ? 'Esperando los tipos de cambio del BCE…' : data ? 'Actualizando…' : 'Cargando…'}
           </p>
         )}
+        {data && !loading && !data.unpriced && <p role="status">Esperando los precios de Yahoo…</p>}
         {needsPassword ? (
           <Unlock key={path} error={fileError} onUnlock={(password) => portfolios.unlock(path, password)} />
         ) : (
@@ -201,6 +202,16 @@ function Session({ appKey }: { appKey: string }) {
           <div role="status" className="card notice">
             <p className="warning">
               {`No se han podido actualizar los tipos de cambio. Se usan los del BCE hasta el ${formatDay(data.ratesUntil)}.`}
+            </p>
+            <button type="button" onClick={() => portfolios.reload(path)}>
+              Reintentar
+            </button>
+          </div>
+        )}
+        {data?.unpriced && data.unpriced.names.length > 0 && (
+          <div role="status" className="card notice">
+            <p className="warning">
+              {`No se han podido actualizar los precios${data.unpriced.all ? '' : ` de ${data.unpriced.names.join(', ')}`}. Se usan los últimos disponibles.`}
             </p>
             <button type="button" onClick={() => portfolios.reload(path)}>
               Reintentar
