@@ -4,6 +4,8 @@ const DATA_URL = 'https://data-api.ecb.europa.eu/service/data/EXR';
 const DAY_MS = 86_400_000;
 /** Enough to cover weekends and holidays, so that the start day has a previous rate. */
 const DAYS_BEFORE = 10;
+/** The service can leave a request unanswered for minutes. */
+const TIMEOUT_MS = 30_000;
 
 /**
  * Daily reference rates from `startDay` (epoch day) on, as published by the ECB; of a currency that has none since
@@ -43,7 +45,8 @@ async function series(currencies: string[], period: string): Promise<EcbRates> {
 /** Empty when the ECB has no data for any of the series, which it answers with a 404. */
 async function download(url: string): Promise<string> {
   try {
-    const response = await fetch(url);
+    // the signal also covers reading the body
+    const response = await fetch(url, { signal: AbortSignal.timeout(TIMEOUT_MS) });
     if (response.status === 404) return '';
     if (response.ok) return await response.text();
   } catch {

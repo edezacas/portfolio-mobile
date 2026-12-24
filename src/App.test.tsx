@@ -1,13 +1,21 @@
 // @vitest-environment jsdom
 import { create } from '@bufbuild/protobuf';
 import { timestampFromDate } from '@bufbuild/protobuf/wkt';
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { StrictMode } from 'react';
-import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
 import { PClientSchema, PTransaction_Type as Type, type PClient } from './format/client_pb';
-import { encryptPortfolio, fakeDropbox, fixture, PASSWORD } from './testing/fakeDropbox';
+import {
+  encryptPortfolio,
+  fakeAbortTimeout,
+  fakeDropbox,
+  fixture,
+  hang,
+  PASSWORD,
+  type Call,
+} from './testing/fakeDropbox';
 
 const BASIC = '/Personal/fondos.portfolio';
 const MULTI = '/Otros/ibkr.portfolio';
@@ -260,7 +268,8 @@ describe('passwords', () => {
 
     const stored = JSON.stringify([{ ...localStorage }, { ...sessionStorage }, location.href]);
     expect(stored).not.toContain(PASSWORD);
-    expect(Object.keys(localStorage).sort()).toEqual(['dropbox.refreshToken', 'portfolio.files']);
+    // the rates are public, and only the file with a foreign currency wants them
+    expect(Object.keys(localStorage).sort()).toEqual(['dropbox.refreshToken', 'portfolio.files', `portfolio.rates:${MULTI}`]);
   });
 
   it('uses a known password on a file that arrives afterwards', async () => {
@@ -708,5 +717,388 @@ describe('disconnecting', () => {
     await waitFor(() => expect(localStorage.length).toBe(0));
     expect(fake.calls.some((call) => call.url.endsWith('/token/revoke'))).toBe(true);
     expect(screen.queryByTestId('total')).toBeNull();
+  });
+});
+
+describe('a slow or unavailable ECB', () => {
+  const RATES_KEY = `portfolio.rates:${BASIC}`;
+  const BCE_ERROR = 'No se han podido obtener los tipos de cambio del BCE';
+  const notice = (day: string) =>
+    `No se han podido actualizar los tipos de cambio. Se usan los del BCE hasta el ${day}.`;
+
+  type Series = Record<string, [string, string][]>;
+  const isEcb = (call: Call) => call.url.includes('ecb.europa.eu');
+  /** The observations asked for: those from the start on, or else the last one of each currency. */
+  const ecb = (series: Series) => (call: Call) => {
+    if (!isEcb(call)) return undefined;
+    const [, currencies, parameter, start] = /\/D\.(.+)\.EUR\..*?(startPeriod|endPeriod)=([\d-]+)/.exec(call.url)!;
+    const rows = currencies!.split('+').flatMap((currency) =>
+      (series[currency] ?? [])
+        .filter(([day]) => (parameter === 'startPeriod' ? day >= start! : day < start!))
+        .map(([day, rate]) => `${currency},${day},${rate}`),
+    );
+    return new Response(['CURRENCY,TIME_PERIOD,OBS_VALUE', ...rows].join('\n'));
+  };
+  const usd = (rate: string): Series => ({ USD: [['2025-06-02', rate], ['2025-12-23', rate]] });
+  // 100 US$ at each rate
+  const AT_125 = '80,00 €';
+  const AT_2 = '50,00 €';
+
+  const hanging = (call: Call) => (isEcb(call) ? hang(call) : undefined);
+  const failing = (call: Call) => (isEcb(call) ? new Response('', { status: 500 }) : undefined);
+
+  let dollars: Uint8Array;
+  beforeAll(async () => {
+    dollars = await encryptPortfolio(deposit(10_000n, 'USD'), PASSWORD);
+  });
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
+    vi.setSystemTime(new Date(2025, 11, 24, 12));
+    fakeAbortTimeout();
+  });
+  afterEach(() => void vi.restoreAllMocks());
+
+  const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+  const updating = () => screen.queryByText('Actualizando…');
+  const settled = () => waitFor(() => expect(updating()).toBeNull());
+
+  async function reopen(app?: ReturnType<typeof open>) {
+    app?.unmount();
+    const next = open();
+    await unlock(PASSWORD);
+    return next;
+  }
+
+  /** The app opened once with the rates at 1.25, which stay stored, and then closed. */
+  async function openedBefore(file = dollars, series = usd('1.25')) {
+    const fake = fakeDropbox({ [BASIC]: file });
+    fake.intercept = ecb(series);
+    chosen(BASIC);
+    const app = await reopen();
+    await total();
+    await settled();
+    app.unmount();
+    return fake;
+  }
+
+  it('gives up a first opening after 30 s and lets try again', async () => {
+    const fake = fakeDropbox({ [BASIC]: dollars });
+    fake.intercept = hanging;
+    chosen(BASIC);
+    await reopen();
+    await waitFor(() => expect(fake.calls.filter(isEcb)).toHaveLength(1));
+
+    await pass(29_000);
+    screen.getByText('Cargando…');
+    expect(screen.queryByRole('alert')).toBeNull();
+    await pass(1_000);
+    await see(BCE_ERROR);
+    expect(screen.queryByTestId('total')).toBeNull();
+    expect(screen.queryByText(/Se usan los del BCE/)).toBeNull();
+
+    fake.intercept = ecb(usd('1.25'));
+    await click('Reintentar');
+    expect(await total()).toBe(AT_125);
+  });
+
+  it('shows the file at once with the stored rates, and then with the new ones', async () => {
+    const fake = await openedBefore();
+    const late = gate();
+    fake.intercept = async (call) => {
+      if (!isEcb(call)) return undefined;
+      await late.held;
+      return ecb(usd('2'))(call);
+    };
+    await reopen();
+
+    expect(await total()).toBe(AT_125);
+    screen.getByText('Actualizando…');
+    expect(screen.queryByText(/Se usan los del BCE/)).toBeNull();
+    await late.release();
+    await waitFor(async () => expect(await total()).toBe(AT_2));
+    await settled();
+    expect(screen.queryByText(/Se usan los del BCE/)).toBeNull();
+
+    // and those are the stored ones now
+    fake.intercept = hanging;
+    cleanup();
+    await reopen();
+    expect(await total()).toBe(AT_2);
+  });
+
+  it('keeps the stored figures, with a notice, when the ECB never answers, until an update succeeds', async () => {
+    const fake = await openedBefore();
+    fake.intercept = hanging;
+    await reopen();
+    expect(await total()).toBe(AT_125);
+    screen.getByText('Actualizando…');
+    await waitFor(() => expect(fake.calls.filter(isEcb)).toHaveLength(2));
+
+    await pass(30_000);
+    await see(notice('23/12/2025'));
+    expect(await total()).toBe(AT_125);
+    expect(updating()).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+
+    const late = gate();
+    fake.intercept = async (call) => {
+      if (!isEcb(call)) return undefined;
+      await late.held;
+      return ecb(usd('2'))(call);
+    };
+    await click('Reintentar');
+    await see('Actualizando…');
+    // still true while nothing newer has arrived
+    screen.getByText(notice('23/12/2025'));
+    await late.release();
+    await waitFor(async () => expect(await total()).toBe(AT_2));
+    expect(screen.queryByText(/Se usan los del BCE/)).toBeNull();
+  });
+
+  it('gives the notice also when only unused accounts have the currency', async () => {
+    const client = deposit(100n);
+    client.accounts.push(...emptyClient({ accounts: [{ uuid: 'idle', name: 'Sin usar', currencyCode: 'USD' }] }).accounts);
+    const fake = await openedBefore(await encryptPortfolio(client, PASSWORD));
+    fake.intercept = failing;
+    await reopen();
+
+    await see(notice('23/12/2025'));
+  });
+
+  it.each([
+    ['the last day of a discontinued currency', { HRK: [['2022-12-30', '7.5']] }, '23/12/2025'],
+    ['the oldest of the last days still published', { HRK: [['2022-12-30', '7.5']], GBP: [['2025-12-22', '0.8']] }, '22/12/2025'],
+  ] as [string, Series, string][])('dates the notice without %s', async (_, others, day) => {
+    const client = deposit(10_000n, 'USD');
+    client.accounts.push(
+      ...emptyClient({
+        accounts: [
+          { uuid: 'kuna', name: 'Kuna', currencyCode: 'HRK' },
+          { uuid: 'pound', name: 'Libra', currencyCode: 'GBP' },
+        ],
+      }).accounts,
+    );
+    const fake = await openedBefore(await encryptPortfolio(client, PASSWORD), { ...usd('1.25'), ...others });
+    fake.intercept = failing;
+    await reopen();
+
+    await see(notice(day));
+    expect(await total()).toBe(AT_125);
+  });
+
+  it.each([
+    [
+      'miss a currency',
+      () => {
+        const client = deposit(10_000n, 'USD');
+        client.accounts.push({ ...client.accounts[0]!, uuid: 'pound', currencyCode: 'GBP' });
+        return client;
+      },
+    ],
+    [
+      'start later than the file',
+      () => {
+        const client = deposit(10_000n, 'USD');
+        client.transactions[0]!.date = timestampFromDate(new Date('2025-06-01T10:00Z'));
+        return client;
+      },
+    ],
+  ])('waits, and then fails, when the stored rates %s', async (_, changed) => {
+    const fake = await openedBefore();
+    fake.files[BASIC] = await encryptPortfolio(changed(), PASSWORD);
+    fake.intercept = hanging;
+    await reopen();
+    await waitFor(() => expect(fake.calls.filter(isEcb)).toHaveLength(2));
+    screen.getByText('Cargando…');
+    expect(screen.queryByTestId('total')).toBeNull();
+
+    await pass(30_000);
+    await see(BCE_ERROR);
+    expect(screen.queryByTestId('total')).toBeNull();
+    expect(screen.queryByText(/Se usan los del BCE/)).toBeNull();
+  });
+
+  it('stores only the rates and what they cover', async () => {
+    await openedBefore();
+    expect(JSON.parse(localStorage.getItem(RATES_KEY)!)).toEqual({
+      asked: ['USD'],
+      // 2025-06-02
+      from: 20241,
+      ecb: { USD: [{ day: 20241, rate: '1.25' }, { day: 20445, rate: '1.25' }] },
+    });
+  });
+
+  it.each(['{', 'null', '{"asked":["USD"],"from":20241,"ecb":{"USD":[{"day":20241,"rate":"x"}]}}'])(
+    'works as with no stored rates when they read %s',
+    async (stored) => {
+      const fake = fakeDropbox({ [BASIC]: dollars });
+      fake.intercept = hanging;
+      chosen(BASIC);
+      localStorage.setItem(RATES_KEY, stored);
+      await reopen();
+      await waitFor(() => expect(fake.calls.filter(isEcb)).toHaveLength(1));
+      expect(screen.queryByTestId('total')).toBeNull();
+
+      await pass(30_000);
+      await see(BCE_ERROR);
+    },
+  );
+
+  it('works as with no stored rates when they do not fit', async () => {
+    const setItem = Storage.prototype.setItem;
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key, value) {
+      if (key.startsWith('portfolio.rates:')) throw new DOMException('full', 'QuotaExceededError');
+      setItem.call(this, key, value);
+    });
+    const fake = await openedBefore();
+    fake.intercept = failing;
+    await reopen();
+
+    await see(BCE_ERROR);
+    expect(screen.queryByTestId('total')).toBeNull();
+  });
+
+  it('asks nothing and notices nothing for a file that needs no ECB rate', async () => {
+    const fake = fakeDropbox({ [BASIC]: fondos });
+    fake.intercept = hanging;
+    chosen(BASIC);
+    const app = await reopen();
+    await total();
+    await reopen(app);
+
+    expect(await total()).toBe(BASIC_TOTAL);
+    expect(updating()).toBeNull();
+    expect(screen.queryByText(/Se usan los del BCE/)).toBeNull();
+    expect(fake.calls.filter(isEcb)).toEqual([]);
+  });
+
+  it('forgets the stored rates of a file no longer chosen, and all of them on disconnecting', async () => {
+    const fake = fakeDropbox({ [BASIC]: dollars, [MULTI]: dollars });
+    fake.intercept = ecb(usd('1.25'));
+    chosen(BASIC, MULTI);
+    await reopen();
+    await total();
+    const keys = () => Object.keys(localStorage).filter((key) => key.startsWith('portfolio.rates:'));
+    await waitFor(() => expect(keys().sort()).toEqual([`portfolio.rates:${MULTI}`, RATES_KEY]));
+
+    await menu('Cambiar ficheros');
+    await click('Personal');
+    await user.click(await screen.findByRole('checkbox', { name: /fondos/ }));
+    await click('Usar 1 fichero');
+    await waitFor(() => expect(keys()).toEqual([`portfolio.rates:${MULTI}`]));
+
+    await menu('Desconectar Dropbox');
+    await button('Conectar con Dropbox');
+    expect(keys()).toEqual([]);
+  });
+
+  it('drops a late answer, which neither shows nor gets stored', async () => {
+    const fake = await openedBefore();
+    const late = gate();
+    fake.intercept = async (call) => {
+      if (!isEcb(call)) return undefined;
+      await late.held;
+      return ecb(usd('4'))(call);
+    };
+    await reopen();
+    await total();
+    await waitFor(() => expect(fake.calls.filter(isEcb)).toHaveLength(2));
+    fake.intercept = ecb(usd('2'));
+    await menu('Actualizar');
+    await waitFor(async () => expect(await total()).toBe(AT_2));
+
+    await late.release();
+    await pass(300);
+    expect(await total()).toBe(AT_2);
+    expect(localStorage.getItem(RATES_KEY)).toContain('"rate":"2"');
+    expect(localStorage.getItem(RATES_KEY)).not.toContain('"rate":"4"');
+  });
+
+  describe('with a movement being added', () => {
+    /** 100 US$ in one account; 1000 € in the other, to buy with. */
+    const trading = () => {
+      const client = deposit(10_000n, 'USD');
+      client.accounts.push(...emptyClient({ accounts: [{ uuid: 'euros', name: 'Euros', currencyCode: 'EUR' }] }).accounts);
+      client.portfolios.push(
+        ...emptyClient({ portfolios: [{ uuid: 'depot', name: 'Depósito', referenceAccount: 'euros' }] }).portfolios,
+      );
+      client.securities.push(...emptyClient({ securities: [{ uuid: 'fund', name: 'Fondo', currencyCode: 'EUR' }] }).securities);
+      client.transactions.push({
+        ...client.transactions[0]!,
+        uuid: 'second',
+        account: 'euros',
+        currencyCode: 'EUR',
+        amount: 100_000n,
+      });
+      return encryptPortfolio(client, PASSWORD);
+    };
+    const field = (label: string) => screen.getByLabelText<HTMLInputElement>(label);
+
+    async function fill() {
+      await click('Añadir');
+      await click('Fondo');
+      await user.type(field('Participaciones'), '2');
+      await user.type(field('Precio (EUR)'), '10');
+    }
+
+    it('keeps the draft when the new rates arrive', async () => {
+      const fake = await openedBefore(await trading());
+      const late = gate();
+      fake.intercept = async (call) => {
+        if (!isEcb(call)) return undefined;
+        await late.held;
+        return ecb(usd('2'))(call);
+      };
+      await reopen();
+      await total();
+      await fill();
+
+      await late.release();
+      await settled();
+      expect(field('Participaciones').value).toBe('2');
+      expect(field('Precio (EUR)').value).toBe('10');
+      await click('Cartera');
+      // 1000 € and 100 US$ at 2
+      expect(await total()).toBe('1.050,00 €');
+    });
+
+    it('shows what is saved while the first rates are still awaited, with the stored ones', async () => {
+      const fake = await openedBefore(await trading());
+      fake.intercept = hanging;
+      await reopen();
+      await total();
+      await fill();
+      await click('Revisar');
+      await click('Guardar');
+      await see('Movimiento guardado');
+
+      await click('Cartera');
+      const accounts = await screen.findByRole('region', { name: 'Cuentas' });
+      await waitFor(() => expect(accounts.textContent!.replace(/\s/g, ' ')).toContain('980,00 €'));
+    });
+
+    it('still updates, and keeps the notice until then, after saving', async () => {
+      const fake = await openedBefore(await trading());
+      fake.intercept = failing;
+      await reopen();
+      await see(notice('23/12/2025'));
+      await fill();
+      await click('Revisar');
+
+      const late = gate();
+      fake.intercept = async (call) => {
+        if (!isEcb(call)) return undefined;
+        await late.held;
+        return ecb(usd('2'))(call);
+      };
+      await click('Guardar');
+      await see('Movimiento guardado');
+      screen.getByText(notice('23/12/2025'));
+      await late.release();
+      await waitFor(() => expect(screen.queryByText(/Se usan los del BCE/)).toBeNull());
+      await click('Cartera');
+      // 1000 € between cash and the shares just bought, and 100 US$ at 2
+      await waitFor(async () => expect(await total()).toBe('1.050,00 €'));
+    });
   });
 });

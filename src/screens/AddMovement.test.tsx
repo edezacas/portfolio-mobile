@@ -675,6 +675,7 @@ describe('adding a movement', () => {
     expect(fake.calls.some((call) => call.url.includes('startPeriod=2024-02-24'))).toBe(true);
     expect(await holdingsOfBrokerA()).toContain('18,34567891');
     expect(screen.queryByRole('alert')).toBeNull();
+    screen.getByText(/No se han podido actualizar los tipos de cambio/);
   });
 
   it('takes the rates stored in the version just saved', async () => {

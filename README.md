@@ -114,6 +114,9 @@ npm run oracle -- dump <fichero> <contraseña>
   creado, se ignora.
 - **También ficheros sin contraseña**: se abren y se guardan sin cifrar, como estaban. A cambio, los puede leer
   cualquiera que llegue a ellos en tu Dropbox.
+- **Los tipos del BCE se guardan en el móvil, por fichero**: el fichero se ve al momento mientras se piden los
+  nuevos, y también cuando el BCE no responde, avisando de hasta qué día llegan; solo se guardan los tipos,
+  que son públicos.
 - **Contraseñas solo en memoria**: no quedan en el móvil; se piden otra vez al abrir.
 - **Las fórmulas del escritorio como referencia, comprobadas con su propio núcleo**: así las dos aplicaciones
   dan los mismos números.
@@ -122,6 +125,8 @@ npm run oracle -- dump <fichero> <contraseña>
 
 - Solo ficheros binarios, con o sin contraseña. Los XML, cifrados o no, hay que guardarlos como binario en el
   escritorio (menú Archivo > Guardar como).
+- Cada petición al BCE se abandona a los 30 segundos: sin tipos ya descargados que sirvan para el fichero,
+  este no se abre hasta que el servicio responda.
 - Los valores nuevos se crean en el escritorio.
 - Un fichero con movimientos en una moneda sin tipo de cambio (ni en el fichero, ni del BCE, ni fijo) no se puede
   abrir; si solo la usan valores o cuentas sin movimientos, se abre, pero no se comparan ni se les añaden

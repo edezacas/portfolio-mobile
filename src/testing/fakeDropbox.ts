@@ -16,6 +16,21 @@ export interface Call {
   body: string;
   /** what an upload sends */
   bytes?: Uint8Array;
+  /** what gives the request up */
+  signal?: AbortSignal;
+}
+
+/** An answer that never comes: only giving the request up ends it. */
+export const hang = ({ signal }: { signal?: AbortSignal | null }) =>
+  new Promise<never>((_, reject) => signal?.addEventListener('abort', () => reject(signal.reason)));
+
+/** Lets Vitest's fake timers drive `AbortSignal.timeout`, which has a clock of its own. */
+export function fakeAbortTimeout() {
+  return vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => {
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(new DOMException('timed out', 'TimeoutError')), ms);
+    return controller.signal;
+  });
 }
 
 /** Leaves the app as after connecting to Dropbox and choosing these files. */
@@ -57,7 +72,7 @@ export function fakeDropbox(files: Record<string, Uint8Array>) {
     const sent = init.body instanceof Uint8Array ? init.body : undefined;
     const body = sent ? '' : String(init.body ?? '');
     const path: string = header ? JSON.parse(header).path : body.startsWith('{') ? JSON.parse(body).path : '';
-    const call = { url, path, body, bytes: sent };
+    const call = { url, path, body, bytes: sent, signal: init.signal ?? undefined };
     fake.calls.push(call);
     // what Dropbox held when the request arrived, however late the answer
     const bytes = files[path];

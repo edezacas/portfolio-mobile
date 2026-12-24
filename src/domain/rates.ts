@@ -16,6 +16,19 @@ export interface Converter {
   with(termCurrency: string): Converter;
 }
 
+/** Far longer than any gap between the publications of a currency that is still published. */
+const DISCONTINUED_AFTER_DAYS = 10;
+
+/**
+ * The day up to which every currency still published has rates. One whose last rate is well behind that of the
+ * newest one no longer is, and does not count. Undefined without rates.
+ */
+export function publishedUntil(ecb: EcbRates): number | undefined {
+  const last = Object.values(ecb).flatMap((series) => series.slice(-1).map((entry) => entry.day));
+  const newest = Math.max(...last);
+  return last.length ? Math.min(...last.filter((day) => day >= newest - DISCONTINUED_AFTER_DAYS)) : undefined;
+}
+
 export class UnsupportedCurrencyError extends Error {
   constructor(readonly currency: string) {
     super(`No hay tipo de cambio para ${currency}`);

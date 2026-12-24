@@ -8,6 +8,7 @@ import {
   CURRENCY_ORDER,
   ecbRequest,
   missingRate,
+  publishedUntil,
   requiredCurrencies,
   UnsupportedCurrencyError,
   type EcbRates,
@@ -353,4 +354,19 @@ describe('paths of the same weight', () => {
     const converter = createConverter(ecbRates, entry.to, securities(...list));
     expect(plain(converter.rate(oracle.day, entry.from))).toBe(entry.rate);
   });
+});
+
+describe('publishedUntil', () => {
+  const until = (...lastDays: number[]) =>
+    publishedUntil(Object.fromEntries(lastDays.map((day, index) => [`C${index}`, [{ day: 1, rate: '1' }, { day, rate: '1' }]])));
+
+  it('is the oldest of the last days', () => expect(until(100, 98, 99)).toBe(98));
+
+  it('ignores a currency more than ten days behind the newest one, which is no longer published', () => {
+    expect(until(100, 90)).toBe(90);
+    expect(until(100, 89)).toBe(100);
+    expect(until(19356, 20445)).toBe(20445);
+  });
+
+  it('is nothing without rates', () => expect(publishedUntil({})).toBeUndefined());
 });

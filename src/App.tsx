@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ComponentType } from 'react';
+import { forgetRates, RATES_KEY_PREFIX } from './data/storedRates';
 import type { Period } from './domain/period';
 import { createAuth, type Auth } from './dropbox/auth';
 import { createDropbox } from './dropbox/files';
@@ -9,6 +10,7 @@ import { FileChooser, type ChosenFile } from './screens/FileChooser';
 import { Holdings } from './screens/Holdings';
 import { PerformanceScreen } from './screens/Performance';
 import { Unlock } from './screens/Unlock';
+import { formatDay } from './ui/formatters';
 import { usePortfolioFiles, type ScreenProps } from './usePortfolioFiles';
 
 const FILES_KEY = 'portfolio.files';
@@ -56,7 +58,7 @@ function Session({ appKey }: { appKey: string }) {
   function signOut() {
     localStorage.removeItem(FILES_KEY);
     for (const key of Object.keys(localStorage)) {
-      if (key.startsWith('portfolio.benchmarks:')) localStorage.removeItem(key);
+      if (key.startsWith('portfolio.benchmarks:') || key.startsWith(RATES_KEY_PREFIX)) localStorage.removeItem(key);
     }
     portfolios.forgetDrafts();
     setFiles([]);
@@ -78,6 +80,9 @@ function Session({ appKey }: { appKey: string }) {
         onDisconnect={signOut}
         onChoose={(chosen) => {
           localStorage.setItem(FILES_KEY, JSON.stringify(chosen));
+          for (const { path } of files) {
+            if (!chosen.some((file) => file.path === path)) forgetRates(path);
+          }
           setFiles(chosen);
           setChoosing(false);
         }}
@@ -143,6 +148,16 @@ function Session({ appKey }: { appKey: string }) {
               </button>
             </div>
           )
+        )}
+        {data?.ratesUntil !== undefined && (
+          <div role="status" className="card notice">
+            <p className="warning">
+              {`No se han podido actualizar los tipos de cambio. Se usan los del BCE hasta el ${formatDay(data.ratesUntil)}.`}
+            </p>
+            <button type="button" onClick={() => portfolios.reload(path)}>
+              Reintentar
+            </button>
+          </div>
         )}
         {open && <Screen key={path} file={open} period={period} onPeriod={setPeriod} />}
       </main>

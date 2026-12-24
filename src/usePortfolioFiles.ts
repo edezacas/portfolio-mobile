@@ -1,8 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
 import { fetchEcbRates } from './data/ecb';
+import { loadRates, storeRates, type Rates } from './data/storedRates';
 import { firstTransactionDay } from './domain/performance';
 import type { Period } from './domain/period';
-import { createConverter, ecbRequest, requiredCurrencies, type Converter, type EcbRates } from './domain/rates';
+import {
+  createConverter,
+  ecbRequest,
+  publishedUntil,
+  requiredCurrencies,
+  type Converter,
+  type EcbRates,
+} from './domain/rates';
 import { DropboxError, type Dropbox } from './dropbox/files';
 import type { PClient } from './format/client_pb';
 import type { Draft } from './screens/AddMovement';
@@ -14,7 +22,12 @@ export interface FileState {
   needsPassword?: boolean;
   error?: string;
   /** stays while a reload is running or has failed */
-  data?: { client: PClient; converter: Converter };
+  data?: {
+    client: PClient;
+    converter: Converter;
+    /** set when the rates could not be updated: the day the ECB rates in use reach */
+    ratesUntil?: number;
+  };
 }
 
 /** What a screen gets of the active file. */
@@ -42,15 +55,16 @@ export interface ScreenProps {
   onPeriod(period: Period): void;
 }
 
-/** What is known of a file but not shown. Never leaves memory. */
+/** What is known of a file but not shown. Never leaves memory; the rates are also stored, apart. */
 interface Slot {
   /** counts the operations, so that the answer of a superseded one is dropped */
   ticket: number;
   bytes?: Uint8Array;
   password?: string;
   locked?: boolean;
-  /** the downloaded rates of the currencies `asked`, from `from` (epoch day) on */
-  rates?: { ecb: EcbRates; asked: string[]; from: number };
+  rates?: Rates;
+  /** how the latest request for rates ended; unset while the rates in use await one */
+  update?: 'done' | 'failed';
 }
 
 const FILE_ERRORS: Record<PortfolioFileError['reason'], string> = {
@@ -95,13 +109,16 @@ export function usePortfolioFiles({
     return () => slots.current.get(path) === slot && slot.ticket === ticket;
   }
 
-  /** With `reuse`, the rates already downloaded serve as long as they cover the new content. */
+  /**
+   * Shows the file with rates already downloaded, if they cover it, while new ones are requested. With `reuse`, after
+   * a save, the ones in memory are enough if they were updated; otherwise those are the stored ones.
+   */
   async function show(path: string, latest: () => boolean, file: PortfolioFile, reuse = false) {
     const slot = slots.current.get(path)!;
     const { client } = file;
     const { currencies, essential } = ecbRequest(client);
     const from = firstTransactionDay(client) ?? todayDay();
-    const old = reuse ? slot.rates : undefined;
+    const old = reuse ? slot.rates : loadRates(path);
     /** Always from this content, whose own exchange rates may have changed. Fails if it cannot be valued. */
     const convert = (ecb: EcbRates) => {
       const converter = createConverter(ecb, client.baseCurrency, client.securities);
@@ -114,28 +131,45 @@ export function usePortfolioFiles({
     } catch {
       // the old rates do not cover the new content
     }
-    const done = (converter: Converter) => patch(path, { loading: false, data: { client, converter } });
-    patch(path, { needsPassword: false, error: undefined });
-    if (fallback && from >= old!.from && currencies.every((currency) => old!.asked.includes(currency))) {
-      return done(fallback);
-    }
+    // a file that needs no ECB rate has nothing to update
+    const covered =
+      !!fallback &&
+      currencies.length > 0 &&
+      from >= old!.from &&
+      currencies.every((currency) => old!.asked.includes(currency));
+    const done = (converter: Converter, ratesUntil?: number, loading = false) =>
+      patch(path, { loading, data: { client, converter, ratesUntil } });
+    const showOld = (loading?: boolean) =>
+      done(fallback!, slot.update === 'failed' ? publishedUntil(old!.ecb) : undefined, loading);
 
-    patch(path, { loading: true });
+    patch(path, { needsPassword: false, error: undefined });
+    if (covered && reuse && slot.update === 'done') return showOld();
+    if (covered) {
+      // on the first opening: so that a save in the meantime has them
+      slot.rates ??= old;
+      showOld(true);
+    } else patch(path, { loading: true });
+
     try {
       let ecb: EcbRates | undefined;
       try {
         ecb = await fetchEcbRates(currencies, from);
       } catch (error) {
-        if (essential) throw error;
+        if (essential || covered) throw error;
       }
       if (!latest()) return;
       const converter = convert(ecb ?? {});
-      if (ecb) slot.rates = { ecb, asked: currencies, from };
+      slot.update = ecb ? 'done' : 'failed';
+      if (ecb) {
+        slot.rates = { ecb, asked: currencies, from };
+        if (currencies.length) storeRates(path, slot.rates);
+      }
       done(converter);
     } catch (error) {
       if (!latest()) return;
-      // older rates value the first days worse, but hiding what has just been saved is worse still
-      if (fallback) done(fallback);
+      slot.update = 'failed';
+      // after a save, older rates value the first days worse, but hiding what has just been saved is worse still
+      if (fallback && (covered || reuse)) showOld();
       else patch(path, { loading: false, error: message(error) });
     }
   }

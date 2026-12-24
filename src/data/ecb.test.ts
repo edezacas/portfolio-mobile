@@ -1,14 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { fakeAbortTimeout, hang } from '../testing/fakeDropbox';
 import { fetchEcbRates } from './ecb';
 
 let urls: string[];
-let answer: () => Response | Promise<Response>;
+let answer: (signal?: AbortSignal | null) => Response | Promise<Response>;
 
 beforeEach(() => {
   urls = [];
-  vi.stubGlobal('fetch', async (url: string) => {
+  vi.stubGlobal('fetch', async (url: string, init: RequestInit = {}) => {
     urls.push(url);
-    return answer();
+    return answer(init.signal);
   });
 });
 afterEach(() => void vi.unstubAllGlobals());
@@ -92,5 +93,33 @@ describe('fetchEcbRates', () => {
     answer = response;
 
     await expect(fetchEcbRates(['USD'], START)).rejects.toThrow('No se han podido obtener los tipos de cambio del BCE');
+  });
+
+  it.each([
+    ['answers', (signal?: AbortSignal | null) => hang({ signal })],
+    [
+      'finishes its answer',
+      (signal?: AbortSignal | null) =>
+        new Response(
+          new ReadableStream({
+            start: (body) => signal?.addEventListener('abort', () => body.error(signal.reason)),
+          }),
+        ),
+    ],
+  ])('gives up after 30 s when the ECB never %s', async (_, response) => {
+    vi.useFakeTimers();
+    const timeout = fakeAbortTimeout();
+    answer = response;
+    let failure: Error | undefined;
+    const request = fetchEcbRates(['USD'], START).catch((error: Error) => void (failure = error));
+
+    await vi.advanceTimersByTimeAsync(29_999);
+    expect(failure).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(1);
+    await request;
+
+    expect(failure?.message).toBe('No se han podido obtener los tipos de cambio del BCE');
+    timeout.mockRestore();
+    vi.useRealTimers();
   });
 });

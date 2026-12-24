@@ -346,6 +346,10 @@ button.entry {
   padding: 16px;
 }
 
+.notice {
+  margin-bottom: 12px;
+}
+
 .unlock {
   display: flex;
   flex-direction: column;
