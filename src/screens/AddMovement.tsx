@@ -211,7 +211,7 @@ function saveError(error: unknown): string {
   return (error as Error).message;
 }
 
-export function AddMovement({ file }: { file: OpenFile }) {
+export function AddMovement({ file, onClose }: { file: OpenFile; onClose: () => void }) {
   const { draft, setDraft } = file;
   const form = draft?.form ?? emptyForm();
   const [search, setSearch] = useState('');
@@ -305,6 +305,7 @@ export function AddMovement({ file }: { file: OpenFile }) {
                 setDraft(() => undefined);
                 // so that the holdings show whether it got there
                 file.reload();
+                onClose();
               }}
             >
               Descartar
@@ -339,12 +340,12 @@ export function AddMovement({ file }: { file: OpenFile }) {
 
   return (
     <form className="movement" onSubmit={review} noValidate>
+      <p className="secondary ellipsis">{file.path.split('/').at(-1)}</p>
       {draft?.saved && (
-        <p role="status" className="card panel">
+        <p role="status" className="card">
           Movimiento guardado
         </p>
       )}
-      <p className="secondary ellipsis">{file.path.split('/').at(-1)}</p>
 
       <div className="choice">
         {(['buy', 'sell'] as const).map((value) => (
@@ -369,14 +370,14 @@ export function AddMovement({ file }: { file: OpenFile }) {
       )}
 
       {security ? (
-        <div className="bar">
+        <div className="title">
           <strong className="ellipsis">{security.name}</strong>
           <button type="button" aria-label="Cambiar valor" onClick={() => choose({ security: '' })}>
             Cambiar
           </button>
         </div>
       ) : (
-        <div className="card panel">
+        <div>
           <input
             type="search"
             aria-label="Valor"
@@ -404,23 +405,24 @@ export function AddMovement({ file }: { file: OpenFile }) {
       )}
       {!security && <p className="secondary">¿No está el valor? Créalo primero en el escritorio.</p>}
 
-      <label>
-        Fecha
-        <input
-          type="date"
-          max={emptyForm().date}
-          value={form.date}
-          onChange={(event) => choose({ date: event.target.value })}
-        />
-      </label>
-
-      {decimalField('Participaciones', form.shares, (shares) => type({ shares }))}
+      <div className="shares">{decimalField('Participaciones', form.shares, (shares) => type({ shares }))}</div>
       {held !== undefined && <p className="secondary">Tienes {formatShares(held)} participaciones</p>}
       {overselling && <p className="warning">{OVERSELLING}</p>}
 
-      {decimalField(`Precio${unit(currency)}`, form.price, (price) => type({ price, priceTyped: price !== '' }))}
-      {decimalField(`Comisión${unit(account?.currencyCode)}`, form.fees, (fees) => type({ fees }))}
-      {decimalField(`Impuestos${unit(account?.currencyCode)}`, form.taxes, (taxes) => type({ taxes }))}
+      <div className="fields">
+        {decimalField(`Precio${unit(currency)}`, form.price, (price) => type({ price, priceTyped: price !== '' }))}
+        <label>
+          Fecha
+          <input
+            type="date"
+            max={emptyForm().date}
+            value={form.date}
+            onChange={(event) => choose({ date: event.target.value })}
+          />
+        </label>
+        {decimalField(`Comisión${unit(account?.currencyCode)}`, form.fees, (fees) => type({ fees }))}
+        {decimalField(`Impuestos${unit(account?.currencyCode)}`, form.taxes, (taxes) => type({ taxes }))}
+      </div>
 
       <label>
         Cuenta

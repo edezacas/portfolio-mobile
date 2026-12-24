@@ -45,7 +45,7 @@ export interface OpenFile {
   reportError(error: unknown): void;
 }
 
-/** What every screen of the bottom navigation gets. */
+/** What the home and the comparison get. */
 export interface ScreenProps {
   file: OpenFile;
   /** shared by the screens, and kept when changing file or screen */

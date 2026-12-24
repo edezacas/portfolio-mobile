@@ -108,8 +108,15 @@ const deposit = (uuid: string) =>
     date: timestampFromDate(new Date('2025-12-01T00:00Z')),
   });
 
+/** Leaves the panel, if it is open. */
+const close = async () => {
+  const cross = screen.queryByRole('button', { name: 'Cerrar' });
+  if (cross) await user.click(cross);
+};
+const switchTo = (name: string) => user.selectOptions(screen.getByLabelText('Fichero'), name);
+
 const holdingsOfBrokerA = async () => {
-  await click('Cartera');
+  await close();
   return text(await screen.findByRole('region', { name: /Broker A/ }, WAIT));
 };
 
@@ -186,7 +193,6 @@ describe('a currency without exchange rates', () => {
     await click('Guardar');
     await saved();
     expect(ecbCalls(fake)).toHaveLength(before);
-    await click('Cartera');
     expect(await holdingsOfBrokerA()).toContain('Peniques');
   });
 
@@ -212,8 +218,6 @@ describe('a currency without exchange rates', () => {
 
     await see('No hay tipo de cambio para TWD');
     // saved, and nothing that invites to save again
-    expect(screen.getByRole('main').textContent).toBe('Movimiento guardadoNo hay tipo de cambio para TWDReintentar');
-    await click('Cartera');
     expect(screen.getByRole('main').textContent).toBe('Movimiento guardadoNo hay tipo de cambio para TWDReintentar');
     expect(fake.uploads()).toHaveLength(1);
 
@@ -307,7 +311,7 @@ describe('adding a movement', () => {
       </StrictMode>,
     );
     await unlock();
-    await user.click(await screen.findByRole('tab', { name: 'plano' }));
+    await user.selectOptions(await screen.findByLabelText('Fichero'), 'plano');
     await click('Añadir');
     await screen.findByRole('button', { name: 'Revisar' }, WAIT);
     expect(screen.queryByLabelText('Contraseña')).toBeNull();
@@ -599,12 +603,15 @@ describe('adding a movement', () => {
     await see('No hay conexión con Dropbox');
     fake.intercept = undefined;
     await click('Descartar');
+    // the holdings are in sight, to check it
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await waitFor(async () => expect(await holdingsOfBrokerA()).toContain('18,34567891'), WAIT);
+    await click('Añadir');
     await screen.findByRole('searchbox', { name: 'Valor' }, WAIT);
     expect(value('Participaciones')).toBe('');
-    await waitFor(async () => expect(await holdingsOfBrokerA()).toContain('18,34567891'), WAIT);
   });
 
-  it('cannot be saved twice while saving, also after leaving the screen and the file', async () => {
+  it('cannot be saved twice while saving, also after closing the panel and leaving the file', async () => {
     const fake = await openForm({ ...multi(), [OTHER]: fixture('multi.portfolio') });
     await reviewPurchase();
     const slow = gate();
@@ -613,42 +620,50 @@ describe('adding a movement', () => {
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Guardando…' }).disabled).toBe(true);
     expect(screen.queryByRole('button', { name: 'Editar' })).toBeNull();
 
-    await click('Cartera');
+    await close();
     await click('Añadir');
     expect((await screen.findByRole<HTMLButtonElement>('button', { name: 'Guardando…' })).disabled).toBe(true);
-    await user.click(screen.getByRole('tab', { name: 'copia' }));
+    await close();
+    await switchTo('copia');
+    await click('Añadir');
     await screen.findByRole('searchbox', { name: 'Valor' }, WAIT);
     await waitFor(() => expect(fake.uploads()).toHaveLength(1), WAIT);
     await slow.release();
-    await click('Cartera');
+    await close();
 
-    await user.click(screen.getByRole('tab', { name: 'ibkr' }));
+    await switchTo('ibkr');
     expect(await holdingsOfBrokerA()).toContain('18,34567891');
     await click('Añadir');
     await saved();
     expect(fake.uploads()).toHaveLength(1);
-    await user.click(screen.getByRole('tab', { name: 'copia' }));
+    await close();
+    await switchTo('copia');
+    await click('Añadir');
     expect(screen.queryByText('Movimiento guardado')).toBeNull();
     expect(await holdingsOfBrokerA()).toContain('8,34567891 ×');
   });
 
-  it('keeps what was typed and an unknown outcome when changing screen or file', async () => {
+  it('keeps what was typed and an unknown outcome when closing the panel or changing file', async () => {
     const fake = await openForm({ ...multi(), [OTHER]: fixture('multi.portfolio') });
     await pick('Alpha SE');
     await type('Participaciones', '10');
-    await click('Cartera');
-    await user.click(screen.getByRole('tab', { name: 'copia' }));
+    await close();
+    await switchTo('copia');
     await click('Añadir');
     await screen.findByRole('searchbox', { name: 'Valor' }, WAIT);
-    await user.click(screen.getByRole('tab', { name: 'ibkr' }));
+    await close();
+    await switchTo('ibkr');
+    await click('Añadir');
     expect(value('Participaciones')).toBe('10');
 
     await click('Revisar');
     fake.intercept = (call) => (isUpload(call) ? offline() : undefined);
     await click('Guardar');
     await see('No hay conexión con Dropbox');
-    await user.click(screen.getByRole('tab', { name: 'copia' }));
-    await user.click(screen.getByRole('tab', { name: 'ibkr' }));
+    await close();
+    await switchTo('copia');
+    await switchTo('ibkr');
+    await click('Añadir');
     await see('Comprueba en la cartera si llegó a guardarse');
     fake.intercept = undefined;
     await click('Guardar');
@@ -661,6 +676,7 @@ describe('adding a movement', () => {
     await pick('Alpha SE');
     await type('Participaciones', '10');
 
+    await close();
     const good = fake.files[FILE]!;
     fake.files[FILE] = await encryptPortfolio(await original(), PASSWORD, 71);
     await click('Menú');
@@ -671,7 +687,8 @@ describe('adding a movement', () => {
 
     fake.files[FILE] = good;
     await click('Reintentar');
-    await screen.findByRole('button', { name: 'Revisar' }, WAIT);
+    await screen.findByTestId('total', undefined, WAIT);
+    await click('Añadir');
     expect(value('Participaciones')).toBe('10');
     screen.getByRole('button', { name: 'Cambiar valor' });
   });
@@ -729,7 +746,7 @@ describe('adding a movement', () => {
         );
       });
     const fake = await openForm({ [FILE]: await withRate(125_000_000n) });
-    await click('Cartera');
+    await close();
     const before = text(await screen.findByRole('region', { name: 'Cuentas' }, WAIT));
     // 3822.86 US$ at 1.25
     expect(before).toContain('3.058,29 €');
@@ -739,7 +756,7 @@ describe('adding a movement', () => {
     await click('Guardar');
     await saved();
 
-    await click('Cartera');
+    await close();
     expect(text(await screen.findByRole('region', { name: 'Cuentas' }, WAIT))).toContain('1.911,43 €');
   });
 

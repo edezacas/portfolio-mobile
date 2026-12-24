@@ -3,7 +3,7 @@ import { LegalNotice } from '../ui/LegalNotice';
 export function About({ onClose }: { onClose: () => void }) {
   return (
     <main className="page">
-      <header className="bar">
+      <header className="title">
         <h1>Acerca de</h1>
         <button type="button" onClick={onClose}>
           Cerrar

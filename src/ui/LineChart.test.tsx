@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
+import { formatDay } from './formatters';
 import { LineChart, type Series } from './LineChart';
 
 // 2025-01-06 is day 20094
@@ -12,9 +14,17 @@ const series = (name: string, from: number, values: number[]): Series => ({
   days: values.map((_, index) => from + index),
   values,
 });
-const chart = (...lines: Series[]) =>
-  render(<LineChart label="Precios" unit={1} format={(value) => `v${value}`} series={lines} />);
-const tooltip = () => screen.getByRole('status').textContent;
+function Chart({ series }: { series: Series[] }) {
+  const [day, setDay] = useState<number>();
+  return (
+    <>
+      <LineChart label="Precios" unit={1} format={(value) => `v${value}`} series={series} day={day} onDay={setDay} />
+      <output>{day !== undefined && formatDay(day)}</output>
+    </>
+  );
+}
+const chart = (...lines: Series[]) => render(<Chart series={lines} />);
+const reading = () => screen.getByRole('status').textContent;
 const svg = () => screen.getByRole('img');
 /** The points of each drawn line. */
 const points = () =>
@@ -31,36 +41,36 @@ describe('LineChart', () => {
     expect(two!.at(-1)![0]!).toBeGreaterThan(one!.at(-1)![0]!);
   });
 
-  it('shows the values of the day under the keyboard, moving with the arrows', async () => {
+  it('tells the day under the keyboard, moving with the arrows', async () => {
     const user = userEvent.setup();
     late();
-    expect(tooltip()).toBe('');
+    expect(reading()).toBe('');
     svg().focus();
 
     await user.keyboard('{ArrowLeft}');
-    expect(tooltip()).toBe('12/01/2025Uno—Dosv70');
+    expect(reading()).toBe('12/01/2025');
     await user.keyboard('{ArrowLeft>4}');
-    expect(tooltip()).toBe('08/01/2025Unov3Dosv30');
+    expect(reading()).toBe('08/01/2025');
     await user.keyboard('{ArrowLeft}');
-    expect(tooltip()).toBe('07/01/2025Unov2Dos—');
+    expect(reading()).toBe('07/01/2025');
     await user.keyboard('{ArrowRight}');
-    expect(tooltip()).toBe('08/01/2025Unov3Dosv30');
+    expect(reading()).toBe('08/01/2025');
     await user.keyboard('{ArrowLeft>9}');
-    expect(tooltip()).toBe('06/01/2025Unov1Dos—');
+    expect(reading()).toBe('06/01/2025');
     await user.keyboard('{ArrowRight>9}');
-    expect(tooltip()).toBe('12/01/2025Uno—Dosv70');
+    expect(reading()).toBe('12/01/2025');
   });
 
-  it('shows the day under the pointer', () => {
+  it('tells the day under the pointer', () => {
     chart(series('Uno', DAY, [1, 2]), series('Dos', DAY + 1, [30, 40]));
     vi.spyOn(svg(), 'getBoundingClientRect').mockReturnValue({ left: 100, width: 360 } as DOMRect);
 
     fireEvent.pointerMove(svg(), { clientX: 0 });
-    expect(tooltip()).toBe('06/01/2025Unov1Dos—');
+    expect(reading()).toBe('06/01/2025');
     fireEvent.pointerMove(svg(), { clientX: 305 });
-    expect(tooltip()).toBe('07/01/2025Unov2Dosv30');
+    expect(reading()).toBe('07/01/2025');
     fireEvent.pointerDown(svg(), { clientX: 900 });
-    expect(tooltip()).toBe('08/01/2025Uno—Dosv40');
+    expect(reading()).toBe('08/01/2025');
   });
 
   it('sums itself up with the first and the last value of each series', () => {
@@ -70,16 +80,12 @@ describe('LineChart', () => {
     );
   });
 
-  it('leaves values that are not finite out of the line, the scale and the figures', async () => {
-    const user = userEvent.setup();
+  it('leaves values that are not finite out of the line, the scale and the summary', () => {
     chart(series('Uno', DAY, [1, 3, NaN, Infinity, -Infinity]), series('Dos', DAY, [NaN, NaN]));
 
     expect(points().map((line) => line.length)).toEqual([2]);
     expect(svg().outerHTML).not.toMatch(/NaN|Infinity/);
     expect(svg().getAttribute('aria-label')).toBe('Precios. Uno: de v1 el 06/01/2025 a v3 el 07/01/2025');
-    svg().focus();
-    await user.keyboard('{ArrowLeft}');
-    expect(tooltip()).toBe('10/01/2025Uno—Dos—');
   });
 
   it.each([

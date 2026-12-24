@@ -21,6 +21,11 @@ const decimal = (value: bigint, scale: number) => `${value}E-${scale}` as Intl.S
 
 export const formatMoney = (cents: bigint, currency: string) => money(currency, 2).format(decimal(cents, 2));
 
+export const currencySymbol = (currency: string) =>
+  money(currency, 2)
+    .formatToParts(0)
+    .find(({ type }) => type === 'currency')!.value;
+
 export const formatPrice = (price: bigint, currency: string) => money(currency, 4).format(decimal(price, 8));
 
 export const formatShares = (value: bigint) => shares.format(decimal(value, 8));
@@ -34,6 +39,10 @@ export const formatPercent = (value: number, decimals = 2) =>
     minimumFractionDigits: decimals,
     maximumFractionDigits: 2,
   }).format(value);
+
+/** A share of the total, as a fraction. */
+export const formatWeight = (value: number) =>
+  new Intl.NumberFormat(LOCALE, { style: 'percent', minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(value);
 
 /** A gain or a loss, with its sign. */
 export const formatSignedMoney = (cents: bigint, currency: string, decimals = 2) =>

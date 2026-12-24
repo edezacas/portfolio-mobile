@@ -57,7 +57,7 @@ function chosen(...paths: string[]) {
 
 const button = (name: string | RegExp) => screen.findByRole('button', { name }, { timeout: 4000 });
 const click = async (name: string | RegExp) => user.click(await button(name));
-const tab = async (name: string) => user.click(await screen.findByRole('tab', { name }));
+const tab = async (name: string) => user.selectOptions(await screen.findByLabelText('Fichero'), name);
 const see = (text: string | RegExp) => screen.findByText(text, undefined, { timeout: 4000 });
 const passwordField = () => screen.findByLabelText('Contraseña', undefined, { timeout: 4000 });
 const total = async () => (await screen.findByTestId('total', undefined, { timeout: 4000 })).textContent!.replace(/\s/g, ' ');
@@ -162,7 +162,7 @@ describe('legal notice', () => {
     await notice();
   });
 
-  it('is opened from the menu, and closing it goes back to the same screen and draft', async () => {
+  it('is opened from the menu, and closing it goes back to the file and its draft', async () => {
     fakeDropbox({ [PLAIN]: fixture('basic-plain.portfolio') });
     chosen(PLAIN);
     open();
@@ -171,12 +171,15 @@ describe('legal notice', () => {
     await click('ACME');
     await user.type(screen.getByLabelText('Participaciones'), '2');
 
+    await click('Cerrar');
     await menu('Acerca de');
     await screen.findByRole('heading', { name: 'Acerca de' });
     await notice();
     expect(screen.queryByLabelText('Participaciones')).toBeNull();
 
     await click('Cerrar');
+    expect(await total()).toBeTruthy();
+    await click('Añadir');
     expect((await screen.findByLabelText<HTMLInputElement>('Participaciones')).value).toBe('2');
     expect(screen.queryByText(/no oficial/)).toBeNull();
   });
@@ -217,7 +220,7 @@ describe('choosing files', () => {
       { path: BASIC, name: 'fondos.portfolio' },
       { path: MULTI, name: 'ibkr.portfolio' },
     ]);
-    expect((await screen.findAllByRole('tab')).map((item) => item.textContent)).toEqual(['fondos', 'ibkr']);
+    expect(within(await screen.findByLabelText('Fichero')).getAllByRole('option').map((item) => item.textContent)).toEqual(['fondos', 'ibkr']);
   });
 
   it('retries a folder that could not be listed', async () => {
@@ -615,16 +618,16 @@ describe('exchange rates like the desktop', () => {
     await unlock(PASSWORD);
     expect(await total()).toBe('2.000,00 €');
 
-    await click('Rendimiento');
-    const figure = async (name: string) => text(within(await screen.findByRole('region', { name })).getByTestId('figure'));
-    expect(await figure('Rentabilidad (%)')).toBe('0,00 %');
-    expect(await figure('Ganancia (EUR)')).toBe('0,00 €');
+    expect(text(screen.getByTestId('gain'))).toBe('0,00 € 0,00 % este año');
 
     await click('Comparar');
+    await click('Cambiar referencias');
     await user.click(screen.getByRole('checkbox', { name: 'Acme' }));
     const legend = within(screen.getByRole('list', { name: 'Leyenda' })).getAllByRole('listitem');
     expect(text(legend[1]!.querySelector('.number')!)).toBe('0,00 %');
 
+    await click('Cerrar');
+    await click('Cerrar comparación');
     await click('Añadir');
     await click('Acme');
     expect((await screen.findByLabelText<HTMLInputElement>('1 USD = ? EUR')).value).toBe('0,8');
@@ -768,7 +771,7 @@ describe('new content that cannot be shown', () => {
       PASSWORD,
     );
 
-  it('takes the previous figures off the four screens, only of that file, until the desktop fixes it', async () => {
+  it('takes the previous figures off, only of that file, until the desktop fixes it', async () => {
     const fake = fakeDropbox({ [BASIC]: await holdings(), [MULTI]: fixture('multi.portfolio') });
     chosen(BASIC, MULTI);
     open();
@@ -778,13 +781,11 @@ describe('new content that cannot be shown', () => {
     fake.files[BASIC] = await holdings(true);
     await menu('Actualizar');
     await see('No hay tipo de cambio para VND');
-    for (const name of ['Cartera', 'Rendimiento', 'Comparar', 'Añadir']) {
-      await click(name);
-      expect(content()).toBe('No hay tipo de cambio para VNDReintentar');
-      expect(screen.queryByRole('img')).toBeNull();
+    expect(content()).toBe('No hay tipo de cambio para VNDReintentar');
+    for (const name of ['Comparar', 'Añadir']) {
+      expect(screen.queryByRole('button', { name })).toBeNull();
     }
 
-    await click('Cartera');
     await tab('ibkr');
     expect(await total()).toBe(MULTI_TOTAL);
     expect(screen.queryByRole('alert')).toBeNull();
@@ -1304,7 +1305,7 @@ describe('a slow or unavailable ECB', () => {
       await settled();
       expect(field('Participaciones').value).toBe('2');
       expect(field('Precio (EUR)').value).toBe('10');
-      await click('Cartera');
+      await click('Cerrar');
       // 1000 € and 100 US$ at 2
       expect(await total()).toBe('1.050,00 €');
     });
@@ -1319,7 +1320,7 @@ describe('a slow or unavailable ECB', () => {
       await click('Guardar');
       await see('Movimiento guardado');
 
-      await click('Cartera');
+      await click('Cerrar');
       const accounts = await screen.findByRole('region', { name: 'Cuentas' });
       await waitFor(() => expect(accounts.textContent!.replace(/\s/g, ' ')).toContain('980,00 €'));
     });
@@ -1341,7 +1342,7 @@ describe('a slow or unavailable ECB', () => {
       await click('Guardar');
       await see('Movimiento guardado');
       await settled();
-      await click('Cartera');
+      await click('Cerrar');
       // 1000 € between cash and the shares just bought, and 100 US$ at 1.25
       expect(await total()).toBe('1.080,00 €');
     });
@@ -1365,7 +1366,7 @@ describe('a slow or unavailable ECB', () => {
       screen.getByText(notice('23/12/2025'));
       await late.release();
       await waitFor(() => expect(screen.queryByText(/Se usan los del BCE/)).toBeNull());
-      await click('Cartera');
+      await click('Cerrar');
       // 1000 € between cash and the shares just bought, and 100 US$ at 2
       await waitFor(async () => expect(await total()).toBe('1.050,00 €'));
     });

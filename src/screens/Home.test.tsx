@@ -19,12 +19,10 @@ beforeEach(() => {
 });
 
 const click = async (name: string) => user.click(await screen.findByRole('button', { name }, { timeout: 4000 }));
-const region = (name: string) => screen.findByRole('region', { name }, { timeout: 4000 });
-const figure = async (name: string) =>
-  within(await region(name))
-    .getByTestId('figure')
-    .textContent!.replace(/\s/g, ' ');
-const figures = async () => [await figure('Rentabilidad (%)'), await figure('Ganancia (EUR)')];
+const text = async (id: string) =>
+  (await screen.findByTestId(id, undefined, { timeout: 4000 })).textContent!.replace(/\s/g, ' ');
+const gain = () => text('gain');
+const switchTo = (name: string) => user.selectOptions(screen.getByLabelText('Fichero'), name);
 const pressed = () =>
   within(screen.getByRole('group', { name: 'Periodo' }))
     .getAllByRole('button')
@@ -41,42 +39,60 @@ async function openScreen(files: Record<string, Uint8Array>) {
   );
   await user.type(await screen.findByLabelText('Contraseña', undefined, { timeout: 4000 }), PASSWORD);
   await click('Abrir');
-  await click('Rendimiento');
 }
 
-describe('performance screen', () => {
+describe('home screen', () => {
   // the values of multi.json for the intervals that end on 2025-12-24
-  it('shows the last performance and gain of the desktop, one year by default', async () => {
+  it('shows the last performance and gain of the desktop, this year by default', async () => {
     await openScreen({ [FIRST]: fixture('multi.portfolio') });
-    expect(await figures()).toEqual(['+1,13 %', '+337,38 €']);
-    expect(pressed()).toEqual(['1A']);
-    expect(within(await region('Ganancia (EUR)')).getByText(/sin ingresos ni retiradas/)).toBeTruthy();
-    expect(screen.getAllByRole('img').map((chart) => chart.getAttribute('aria-label')!.replace(/\s/g, ' '))).toEqual([
+    expect(await gain()).toBe('+337,38 € +1,13 % este año');
+    expect(pressed()).toEqual(['Este año']);
+    expect(screen.getByRole('img').getAttribute('aria-label')!.replace(/\s/g, ' ')).toBe(
       'Rentabilidad (%). Rentabilidad: de 0,00 % el 07/01/2025 a +1,13 % el 24/12/2025',
-      'Ganancia (EUR). Ganancia: de 0,00 € el 07/01/2025 a +337,38 € el 24/12/2025',
-    ]);
+    );
 
     await click('1M');
-    expect(await figures()).toEqual(['+1,64 %', '+449,18 €']);
+    expect(await gain()).toBe('+449,18 € +1,64 % en el último mes');
     expect(pressed()).toEqual(['1M']);
   });
 
-  it('dates the prices like the holdings: the newest among what is held today', async () => {
+  it('reads the gain up to a day of the chart, without touching the total, until the period changes', async () => {
+    await openScreen({ [FIRST]: fixture('multi.portfolio') });
+    await gain();
+    screen.getByRole('img').focus();
+    await user.keyboard('{ArrowLeft}');
+    expect(await gain()).toBe('+337,38 € +1,13 % hasta el 24/12/2025');
+    await user.keyboard('{ArrowLeft>400}');
+    expect(await gain()).toBe('0,00 € 0,00 % hasta el 07/01/2025');
+    expect(await text('total')).toBe('27.862,37 €');
+
+    await click('1M');
+    expect(await gain()).toBe('+449,18 € +1,64 % en el último mes');
+  });
+
+  it('gives each position its share of the total', async () => {
+    await openScreen({ [FIRST]: fixture('multi.portfolio') });
+    const broker = await screen.findByRole('region', { name: /Broker A/ }, { timeout: 4000 });
+    const rows = within(broker).getAllByRole('listitem').map((row) => row.textContent!.replace(/\s/g, ' '));
+    // 850,02 € and 604,27 € of 27.862,37 €
+    expect(rows.find((row) => row.startsWith('Alpha SE'))).toContain('3,1 %');
+    expect(rows.find((row) => row.startsWith('Beta Inc'))).toContain('2,2 %');
+  });
+
+  it('dates the prices: the newest among what is held today', async () => {
     await openScreen({ [FIRST]: await datedPortfolio() });
-    await screen.findByText('Precios a 10/12/2025');
-    await click('Cartera');
-    await screen.findByText('Precios a 10/12/2025');
+    await screen.findByText('Precios a 10/12/2025', undefined, { timeout: 4000 });
   });
 
   it('shows no price date with nothing held today', async () => {
     await openScreen({ [FIRST]: await datedPortfolio({ held: false }) });
-    await region('Rentabilidad (%)');
+    await gain();
     expect(screen.queryByText(/Precios a/)).toBeNull();
   });
 
   it('offers the periods in order', async () => {
     await openScreen({ [FIRST]: fixture('multi.portfolio') });
-    await region('Rentabilidad (%)');
+    await gain();
     const buttons = within(screen.getByRole('group', { name: 'Periodo' })).getAllByRole('button');
     expect(buttons.map((button) => button.textContent)).toEqual(['1M', '6M', 'Este año', '1A', '3A', 'Todo']);
   });
@@ -84,21 +100,20 @@ describe('performance screen', () => {
   it('keeps the period when changing screen or file', async () => {
     await openScreen({ [FIRST]: fixture('multi.portfolio'), [SECOND]: fixture('multi.portfolio') });
     await click('1M');
-    await click('Cartera');
-    await click('Rendimiento');
-    expect(pressed()).toEqual(['1M']);
-
-    await user.click(screen.getByRole('tab', { name: 'copia' }));
-    expect(await figures()).toEqual(['+1,64 %', '+449,18 €']);
+    await switchTo('copia');
+    expect(await gain()).toBe('+449,18 € +1,64 % en el último mes');
     expect(pressed()).toEqual(['1M']);
 
     await click('Comparar');
     expect(pressed()).toEqual(['1M']);
+    await click('6M');
+    await click('Cerrar comparación');
+    expect(pressed()).toEqual(['6M']);
   });
 
   it('says so instead of drawing empty charts when there are no transactions', async () => {
     await openScreen({ [FIRST]: await encryptPortfolio(create(PClientSchema, { baseCurrency: 'EUR' }), PASSWORD) });
-    await screen.findByText(/todavía no tiene operaciones/i);
+    await screen.findByText(/todavía no tiene operaciones/i, undefined, { timeout: 4000 });
     expect(screen.queryByRole('img')).toBeNull();
     await click('Comparar');
     await screen.findByText(/todavía no tiene operaciones/i);

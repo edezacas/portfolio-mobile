@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ComponentType } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { forgetRates, RATES_KEY_PREFIX } from './data/storedRates';
 import type { Period } from './domain/period';
 import { createAuth, type Auth } from './dropbox/auth';
@@ -8,21 +8,13 @@ import { AddMovement } from './screens/AddMovement';
 import { CompareScreen } from './screens/Compare';
 import { Connect } from './screens/Connect';
 import { FileChooser, type ChosenFile } from './screens/FileChooser';
-import { Holdings } from './screens/Holdings';
-import { PerformanceScreen } from './screens/Performance';
+import { Home } from './screens/Home';
 import { Unlock } from './screens/Unlock';
 import { formatDay } from './ui/formatters';
-import { usePortfolioFiles, type ScreenProps } from './usePortfolioFiles';
+import { Cross, Sheet } from './ui/Sheet';
+import { usePortfolioFiles } from './usePortfolioFiles';
 
 const FILES_KEY = 'portfolio.files';
-
-/** The screens of the bottom navigation. */
-const SCREENS: { label: string; Screen: ComponentType<ScreenProps> }[] = [
-  { label: 'Cartera', Screen: Holdings },
-  { label: 'Rendimiento', Screen: PerformanceScreen },
-  { label: 'Comparar', Screen: CompareScreen },
-  { label: 'Añadir', Screen: AddMovement },
-];
 
 export function App() {
   const appKey = import.meta.env.VITE_DROPBOX_APP_KEY;
@@ -47,9 +39,10 @@ function Session({ appKey }: { appKey: string }) {
   const [choosing, setChoosing] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
   const [active, setActive] = useState<string>();
-  const [screen, setScreen] = useState(0);
+  const [comparing, setComparing] = useState(false);
+  const [adding, setAdding] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [period, setPeriod] = useState<Period>('1A');
+  const [period, setPeriod] = useState<Period>('YTD');
   const portfolios = usePortfolioFiles({
     dropbox,
     paths: connected ? files.map((file) => file.path) : [],
@@ -97,7 +90,8 @@ function Session({ appKey }: { appKey: string }) {
   const path = files.find((file) => file.path === active)?.path ?? files[0]!.path;
   const { loading, needsPassword, error: fileError, data } = portfolios.state(path);
   const open = portfolios.open(path);
-  const { Screen } = SCREENS[screen]!;
+  const Screen = comparing ? CompareScreen : Home;
+  const shortName = (name: string) => name.replace(/\.portfolio$/i, '');
 
   function choose(action: () => void) {
     setMenuOpen(false);
@@ -106,41 +100,52 @@ function Session({ appKey }: { appKey: string }) {
 
   return (
     <div className="app">
-      <header className="top">
-        <div role="tablist" aria-label="Ficheros" className="tabs">
-          {files.map((file) => (
-            <button
-              key={file.path}
-              type="button"
-              role="tab"
-              aria-selected={file.path === path}
-              className="ellipsis"
-              onClick={() => setActive(file.path)}
-            >
-              {file.name.replace(/\.portfolio$/i, '')}
-            </button>
-          ))}
-        </div>
-        <button type="button" aria-label="Menú" aria-expanded={menuOpen} onClick={() => setMenuOpen(!menuOpen)}>
-          ⋮
-        </button>
-        {menuOpen && (
-          <div className="menu card">
-            <button type="button" onClick={() => choose(() => portfolios.reload(path))}>
-              Actualizar
-            </button>
-            <button type="button" onClick={() => choose(() => setChoosing(true))}>
-              Cambiar ficheros
-            </button>
-            <button type="button" onClick={() => choose(() => setAboutOpen(true))}>
-              Acerca de
-            </button>
-            <button type="button" onClick={() => choose(signOut)}>
-              Desconectar Dropbox
-            </button>
-          </div>
-        )}
-      </header>
+      {comparing ? (
+        <header className="top">
+          <h1>Rendimiento comparado</h1>
+          <button type="button" aria-label="Cerrar comparación" onClick={() => setComparing(false)}>
+            <Cross />
+          </button>
+        </header>
+      ) : (
+        <header className="top">
+          {files.length > 1 ? (
+            <div className="file">
+              <select aria-label="Fichero" value={path} onChange={(event) => setActive(event.target.value)}>
+                {files.map((file) => (
+                  <option key={file.path} value={file.path}>
+                    {shortName(file.name)}
+                  </option>
+                ))}
+              </select>
+              <svg className="icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M6 9l6 6 6-6" />
+              </svg>
+            </div>
+          ) : (
+            <h1 className="file ellipsis">{shortName(files[0]!.name)}</h1>
+          )}
+          <button type="button" aria-label="Menú" aria-expanded={menuOpen} onClick={() => setMenuOpen(!menuOpen)}>
+            ⋮
+          </button>
+          {menuOpen && (
+            <div className="menu card">
+              <button type="button" onClick={() => choose(() => portfolios.reload(path))}>
+                Actualizar
+              </button>
+              <button type="button" onClick={() => choose(() => setChoosing(true))}>
+                Cambiar ficheros
+              </button>
+              <button type="button" onClick={() => choose(() => setAboutOpen(true))}>
+                Acerca de
+              </button>
+              <button type="button" onClick={() => choose(signOut)}>
+                Desconectar Dropbox
+              </button>
+            </div>
+          )}
+        </header>
+      )}
 
       <main className="page">
         {/* the screen that says it is gone with the figures: without this the save would look failed */}
@@ -175,18 +180,22 @@ function Session({ appKey }: { appKey: string }) {
         {open && <Screen key={path} file={open} period={period} onPeriod={setPeriod} />}
       </main>
 
-      <nav className="bottom" aria-label="Secciones">
-        {SCREENS.map(({ label }, index) => (
-          <button
-            key={label}
-            type="button"
-            aria-current={index === screen ? 'page' : undefined}
-            onClick={() => setScreen(index)}
-          >
-            {label}
+      {!comparing && open && (
+        <nav className="bottom" aria-label="Acciones">
+          <button type="button" onClick={() => setComparing(true)}>
+            Comparar
           </button>
-        ))}
-      </nav>
+          <button type="button" className="primary" onClick={() => setAdding(true)}>
+            Añadir
+          </button>
+        </nav>
+      )}
+
+      {adding && open && (
+        <Sheet label="Nuevo movimiento" onClose={() => setAdding(false)}>
+          <AddMovement file={open} onClose={() => setAdding(false)} />
+        </Sheet>
+      )}
     </div>
   );
 }

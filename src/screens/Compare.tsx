@@ -1,12 +1,14 @@
 import { useMemo, useState } from 'react';
 import { benchmarkSeries, desktopBenchmarks } from '../domain/benchmark';
+import { holdings } from '../domain/holdings';
 import { lastPriceDay } from '../domain/prices';
 import { missingRate } from '../domain/rates';
-import { formatDay, formatPercent } from '../ui/formatters';
+import { currencySymbol, formatDay, formatPercent, formatSignedMoney, todayDay } from '../ui/formatters';
 import { LineChart } from '../ui/LineChart';
 import { PeriodSelector } from '../ui/PeriodSelector';
+import { Sheet } from '../ui/Sheet';
 import type { ScreenProps } from '../usePortfolioFiles';
-import { NO_TRANSACTIONS, usePerformance, usePricesDay } from './Performance';
+import { NO_TRANSACTIONS, usePerformance } from './usePerformance';
 
 /** With the portfolio, one line per series colour. */
 const SLOTS = 7;
@@ -17,10 +19,15 @@ type Choice = (string | null)[];
 export function CompareScreen({ file, period, onPeriod }: ScreenProps) {
   const { client, converter, path } = file;
   const perf = usePerformance(file, period);
-  const pricesDay = usePricesDay(file);
+  const today = todayDay();
+  // undefined with nothing held
+  const pricesDay = useMemo(() => holdings(client, converter, today).pricesDay, [client, converter, today]);
   const key = `portfolio.benchmarks:${path}`;
   const [stored, setStored] = useState(() => storedChoice(key));
   const [search, setSearch] = useState('');
+  const [choosing, setChoosing] = useState(false);
+  const [inMoney, setInMoney] = useState(false);
+  const [day, setDay] = useState<number>();
 
   const securities = useMemo(
     () => client.securities.filter((security) => !security.isRetired).sort((a, b) => a.name.localeCompare(b.name, 'es')),
@@ -52,17 +59,30 @@ export function CompareScreen({ file, period, onPeriod }: ScreenProps) {
 
   if (!perf) return <p>{NO_TRANSACTIONS}</p>;
 
+  const currency = client.baseCurrency;
+  const money = (cents: number, decimals?: number) => formatSignedMoney(BigInt(Math.round(cents)), currency, decimals);
+  const format = inMoney ? money : formatPercent;
+  const label = inMoney ? `Ganancia (${currency})` : 'Rentabilidad comparada (%)';
+
   const portfolio = {
     name: path.split('/').at(-1)!.replace(/\.portfolio$/i, ''),
     color: 'var(--series-1)',
     days: perf.days,
-    values: perf.accumulated,
+    values: inMoney ? perf.cash.map(Number) : perf.accumulated,
     priceDay: pricesDay,
     note: undefined,
   };
-  const lines = [portfolio, ...benchmarks!];
+  // the benchmarks have no gain, only performance
+  const lines = inMoney ? [portfolio] : [portfolio, ...benchmarks!];
+  type Line = (typeof lines)[number];
   // a single point is what a benchmark without prices in the period gets
-  const drawable = (line: { days: number[] }) => line === portfolio || line.days.length > 1;
+  const drawable = (line: Line) => line === portfolio || line.days.length > 1;
+
+  /** On the day being read, or the last one there is. */
+  function reading({ days, values }: Line) {
+    const value = day === undefined ? values.findLast(Number.isFinite) : values[days.indexOf(day)];
+    return value !== undefined && Number.isFinite(value) ? format(value) : '—';
+  }
 
   function toggle(uuid: string) {
     const next = [...choice];
@@ -79,47 +99,79 @@ export function CompareScreen({ file, period, onPeriod }: ScreenProps) {
 
   return (
     <>
-      <PeriodSelector period={period} onPeriod={onPeriod} />
-      <section aria-labelledby="comparison">
-        <header className="heading">
-          <h2 id="comparison">Rentabilidad comparada (%)</h2>
-        </header>
-        <div className="card panel">
-          <LineChart
-            label="Rentabilidad comparada (%)"
-            series={lines.filter(drawable)}
-            format={formatPercent}
-            formatTick={(value) => formatPercent(value, 0)}
-            unit={0.01}
-          />
-          <ul className="legend" aria-label="Leyenda">
-            {lines.map((line, index) => (
-              <li key={index} className="key">
-                <span className="swatch" style={{ background: line.color }} />
-                <span className="name ellipsis">{line.name}</span>
-                {drawable(line) ? (
-                  <span className="number">{formatPercent(line.values.findLast(Number.isFinite)!)}</span>
-                ) : (
-                  <span className="number secondary">{line.note}</span>
-                )}
-                {drawable(line) && line.priceDay !== undefined && (
-                  <span className="priced secondary">precio a {formatDay(line.priceDay)}</span>
-                )}
-              </li>
-            ))}
-          </ul>
-          {count === 0 && <p className="secondary">Elige abajo con qué comparar la cartera.</p>}
-        </div>
-      </section>
+      <p className="secondary" aria-live="polite">
+        Hasta el {formatDay(day ?? perf.days.at(-1)!)}
+      </p>
+      <ul className="legend" aria-label="Leyenda">
+        {lines.map((line, index) => (
+          <li key={index} className="key">
+            <span className="swatch" style={{ background: line.color }} />
+            <span className="name ellipsis">{line.name}</span>
+            {drawable(line) ? (
+              <span className="number">{reading(line)}</span>
+            ) : (
+              <span className="number secondary">{line.note}</span>
+            )}
+            {drawable(line) && line.priceDay !== undefined && (
+              <span className="priced secondary">precio a {formatDay(line.priceDay)}</span>
+            )}
+          </li>
+        ))}
+      </ul>
+      {inMoney && (
+        <p className="secondary">Ganancia del periodo, sin ingresos ni retiradas; no es el valor de la cartera.</p>
+      )}
+      {!inMoney && count === 0 && (
+        <p className="secondary">Elige en «Cambiar referencias» con qué comparar la cartera.</p>
+      )}
 
-      <section aria-labelledby="benchmarks">
-        <header className="heading">
-          <h2 id="benchmarks">Referencias</h2>
-          <span className="secondary">
-            {count} de {SLOTS}
-          </span>
-        </header>
-        <div className="card panel">
+      <LineChart
+        label={label}
+        series={lines.filter(drawable)}
+        format={format}
+        formatTick={(value) => format(value, 0)}
+        unit={inMoney ? 1000 : 0.01}
+        day={day}
+        onDay={setDay}
+      />
+      <PeriodSelector
+        period={period}
+        onPeriod={(next) => {
+          setDay(undefined);
+          onPeriod(next);
+        }}
+      />
+
+      <div className="tools">
+        {!inMoney && (
+          <button type="button" onClick={() => setChoosing(true)}>
+            Cambiar referencias
+          </button>
+        )}
+        <div role="group" aria-label="Unidad" className="switch">
+          <button type="button" aria-pressed={!inMoney} onClick={() => setInMoney(false)}>
+            %
+          </button>
+          <button type="button" aria-pressed={inMoney} onClick={() => setInMoney(true)}>
+            {currencySymbol(currency)}
+          </button>
+        </div>
+      </div>
+
+      {choosing && (
+        <Sheet
+          label="Referencias"
+          onClose={() => {
+            setSearch('');
+            setChoosing(false);
+          }}
+        >
+          <header className="title">
+            <h2>Referencias</h2>
+            <span className="secondary">
+              {count} de {SLOTS}
+            </span>
+          </header>
           <input
             type="search"
             aria-label="Buscar valor"
@@ -145,8 +197,8 @@ export function CompareScreen({ file, period, onPeriod }: ScreenProps) {
               );
             })}
           </ul>
-        </div>
-      </section>
+        </Sheet>
+      )}
     </>
   );
 }

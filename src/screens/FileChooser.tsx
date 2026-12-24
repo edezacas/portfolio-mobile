@@ -48,7 +48,7 @@ export function FileChooser({
 
   return (
     <main className="page">
-      <header className="bar">
+      <header className="title">
         <h1>Elige tus ficheros</h1>
         {onCancel && (
           <button type="button" onClick={onCancel}>
@@ -57,7 +57,7 @@ export function FileChooser({
         )}
       </header>
 
-      <div className="bar">
+      <div className="title">
         {folder && (
           <button type="button" onClick={() => setFolder(folder.slice(0, folder.lastIndexOf('/')))}>
             Atrás

@@ -94,7 +94,7 @@ test('from connecting to adding a purchase', async ({ page }, testInfo) => {
 
   // both holdings, with a single password
   await expect(page.getByTestId('total')).toHaveText(/5\.010,00/);
-  await page.getByRole('tab', { name: 'ibkr' }).click();
+  await page.getByLabel('Fichero').selectOption('ibkr');
   const broker = page.getByRole('region', { name: /Broker A/ });
   await expect(broker).toContainText('8,34567891');
   await fitsWidth(page);
@@ -116,13 +116,21 @@ test('from connecting to adding a purchase', async ({ page }, testInfo) => {
   // for oracle/run.sh dump
   writeFileSync(testInfo.outputPath('uploaded.portfolio'), uploads[0]!.bytes);
 
-  await page.getByRole('button', { name: 'Cartera' }).click();
+  await page.getByRole('button', { name: 'Cerrar' }).click();
   await expect(broker).toContainText('18,34567891');
-  for (const screen of ['Rendimiento', 'Comparar']) {
-    await page.getByRole('button', { name: screen }).click();
-    await expect(page.getByRole('img').first()).toBeVisible();
-    await fitsWidth(page);
-  }
+  await expect(page.getByRole('img')).toBeVisible();
+  await page.getByRole('button', { name: 'Comparar' }).click();
+  await expect(page.getByRole('list', { name: 'Leyenda' })).toBeVisible();
+  await fitsWidth(page);
+  await page.getByRole('button', { name: 'Cambiar referencias' }).click();
+  await expect(page.getByRole('dialog', { name: 'Referencias' })).toBeVisible();
+  await fitsWidth(page);
+  // outside the panel, which closes it
+  await page.mouse.click(10, 10);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+
+  // the app's own typeface got past the security policy
+  expect(await page.evaluate(() => [...document.fonts].some((font) => font.status === 'loaded'))).toBe(true);
 
   // the worker that makes it installable is in charge of the subpath
   const scope = await page.evaluate(async () => (await navigator.serviceWorker.ready).scope);

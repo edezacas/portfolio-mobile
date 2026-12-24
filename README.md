@@ -10,9 +10,9 @@ Hace:
 
 - Abre los ficheros `.portfolio` binarios que elijas en tu Dropbox, con contraseña (cada uno la suya) o sin ella,
   y los guarda en el mismo formato en el que estaban.
-- **Cartera**: posiciones, saldos de las cuentas y total.
-- **Rendimiento**: rentabilidad y ganancia por periodo.
-- **Comparar**: la cartera frente a otros valores del fichero.
+- **Inicio**: total, ganancia y rentabilidad por periodo, posiciones con su peso en el total y saldos de las cuentas.
+  Al tocar la gráfica se lee lo ganado hasta ese día; el total es siempre el actual.
+- **Comparar**: la rentabilidad de la cartera frente a otros valores del fichero, o solo su ganancia en dinero.
 - **Añadir**: una compra o una venta, que se guarda en el propio fichero.
 
 No hace:
@@ -145,6 +145,9 @@ pnpm oracle dump <fichero> <contraseña>
   nuevos, y también cuando el BCE no responde, avisando de hasta qué día llegan; solo se guardan los tipos,
   que son públicos.
 - **Contraseñas solo en memoria**: no quedan en el móvil; se piden otra vez al abrir.
+- **Siempre oscura, también con el móvil en modo claro**: así hay una sola paleta que cuidar. A cambio, a pleno sol se
+  lee peor que una clara.
+- **La letra va dentro de la aplicación**: funciona sin conexión y no se pide nada a Google.
 - **Las fórmulas del escritorio como referencia, comprobadas con su propio núcleo**: así las dos aplicaciones
   dan los mismos números.
 

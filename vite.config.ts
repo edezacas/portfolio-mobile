@@ -33,8 +33,8 @@ export default defineConfig(({ mode }) => ({
         short_name: 'Portfolio',
         lang: 'es',
         display: 'standalone',
-        background_color: '#f6f6f6',
-        theme_color: '#f6f6f6',
+        background_color: '#2a1426',
+        theme_color: '#2a1426',
         icons: [
           { src: 'icon-192.png', sizes: '192x192', type: 'image/png' },
           { src: 'icon-512.png', sizes: '512x512', type: 'image/png' },
@@ -44,7 +44,7 @@ export default defineConfig(({ mode }) => ({
       // the glob already takes them
       includeManifestIcons: false,
       workbox: {
-        globPatterns: ['**/*.{js,css,html,svg,png}'],
+        globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
         // a file of its own, not a page of the app
         navigateFallbackDenylist: [/\/licencias\.txt$/],
       },

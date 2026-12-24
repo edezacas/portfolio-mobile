@@ -47,8 +47,17 @@ const colours = () =>
   );
 const drawn = () => [...screen.getByRole('img').querySelectorAll('path')].map((path) => path.getAttribute('stroke'));
 const box = (name: string) => screen.getByRole<HTMLInputElement>('checkbox', { name });
+/** Opens the choice of benchmarks, over the comparison. */
+const references = () => click('Cambiar referencias');
 const toggle = async (...names: string[]) => {
+  await references();
   for (const name of names) await user.click(box(name));
+  await click('Cerrar');
+};
+const switchTo = async (name: string) => {
+  await click('Cerrar comparación');
+  await user.selectOptions(screen.getByLabelText('Fichero'), name);
+  await click('Comparar');
 };
 const names = () => screen.queryAllByRole('checkbox').map((input) => input.closest('label')!.textContent);
 
@@ -119,8 +128,10 @@ describe('compare screen', () => {
     expect(await legend()).toEqual(['ibkr+1,13 %', 'Índice-1,57 %']);
     expect(colours()).toEqual({ ibkr: 'var(--series-1)', Índice: 'var(--series-2)' });
     expect(drawn()).toEqual(['var(--series-1)', 'var(--series-2)']);
+    await references();
     expect(box('Índice').checked).toBe(true);
     expect(box('Beta Inc').checked).toBe(false);
+    await click('Cerrar');
 
     await click('1M');
     expect(await legend()).toEqual(['ibkr+1,64 %', 'Índice-0,77 %']);
@@ -131,11 +142,11 @@ describe('compare screen', () => {
   it('remembers the choice of each file, only as uuids, also when it is empty', async () => {
     const view = await openScreen({ ...multi(), [SECOND]: fixture('multi.portfolio') });
     await toggle('Beta Inc');
-    await click('Cartera');
+    await click('Cerrar comparación');
     await click('Comparar');
     expect(Object.keys(colours())).toEqual(['ibkr', 'Índice', 'Beta Inc']);
 
-    await user.click(screen.getByRole('tab', { name: 'copia' }));
+    await switchTo('copia');
     await screen.findByText('copia', { selector: '.name' });
     expect(Object.keys(colours())).toEqual(['copia', 'Índice']);
     await toggle('Índice');
@@ -154,7 +165,7 @@ describe('compare screen', () => {
     await click('Abrir');
     await click('Comparar');
     expect(await legend()).toEqual(['ibkr+1,13 %', 'Índice-1,57 %', 'Beta Inc-0,06 %']);
-    await user.click(screen.getByRole('tab', { name: 'copia' }));
+    await switchTo('copia');
     await screen.findByText('copia', { selector: '.name' });
     expect(await legend()).toEqual(['copia+1,13 %']);
   });
@@ -167,7 +178,7 @@ describe('compare screen', () => {
     expect(colours()).toEqual(kept);
     expect(drawn()).toEqual(['var(--series-1)', 'var(--series-3)', 'var(--series-4)']);
 
-    await click('Rendimiento');
+    await click('Cerrar comparación');
     await click('Comparar');
     expect(colours()).toEqual(kept);
 
@@ -178,17 +189,19 @@ describe('compare screen', () => {
   it('offers every security that is not retired, searchable, up to 7 at once', async () => {
     const securities = Array.from({ length: 8 }, (_, index) => ({ name: `Valor ${index + 1}` }));
     await openScreen({ [FIRST]: await withSecurities(...securities, { name: 'Índice viejo', retired: true }, { name: 'Índice' }) });
+    await references();
     expect(names()).toEqual(['Índice', ...securities.map(({ name }) => name)]);
 
     await user.type(screen.getByRole('searchbox'), 'indi');
     expect(names()).toEqual(['Índice']);
-    await user.clear(screen.getByRole('searchbox'));
+    await click('Cerrar');
 
     await toggle(...securities.slice(0, 7).map(({ name }) => name));
     expect(await legend()).toHaveLength(8);
+    await references();
     expect(box('Valor 8').disabled).toBe(true);
     expect(box('Valor 7').disabled).toBe(false);
-    await toggle('Valor 1');
+    await user.click(box('Valor 1'));
     expect(box('Valor 8').disabled).toBe(false);
   });
 
@@ -208,6 +221,37 @@ describe('compare screen', () => {
     ]);
     expect(drawn()).toEqual(['var(--series-1)', 'var(--series-4)']);
     expect(document.body.textContent).not.toMatch(/NaN|∞|Infinity/);
+  });
+
+  it('reads every line on a day of the chart', async () => {
+    await openScreen({
+      [FIRST]: await withSecurities({ name: 'Tardío', prices: [['2025-06-10', 100n], ['2025-06-12', 150n]] }),
+    });
+    await toggle('Tardío');
+    screen.getByText('Hasta el 24/12/2025');
+    screen.getByRole('img').focus();
+    // from 24/12/2025 back to 12/06/2025
+    await user.keyboard('{ArrowLeft>196}');
+    screen.getByText('Hasta el 12/06/2025');
+    expect(await legend()).toEqual(['ibkr0,00 %', 'Tardío+50,00 %']);
+    await user.keyboard('{ArrowLeft>400}');
+    expect((await legend())[1]).toBe('Tardío—');
+
+    await click('6M');
+    screen.getByText('Hasta el 24/12/2025');
+  });
+
+  // the gain of multi.json for the interval that ends on 2025-12-24
+  it('shows only the gain of the portfolio in euros, which the benchmarks do not have', async () => {
+    await openScreen(multi());
+    await click('€');
+    expect(await legend()).toEqual(['ibkr+337,38 €']);
+    expect(drawn()).toEqual(['var(--series-1)']);
+    screen.getByText(/sin ingresos ni retiradas/);
+    expect(screen.queryByRole('button', { name: 'Cambiar referencias' })).toBeNull();
+
+    await click('%');
+    expect(await legend()).toEqual(['ibkr+1,13 %', 'Índice-1,57 %']);
   });
 
   it('dates each drawn line with its own last price', async () => {
