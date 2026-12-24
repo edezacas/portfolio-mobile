@@ -701,6 +701,146 @@ describe('refreshing', () => {
   });
 });
 
+describe('new content that cannot be shown', () => {
+  const day = timestampFromDate(new Date('2025-06-02T00:00Z'));
+  const content = () => screen.getByRole('main').textContent;
+
+  /** 10500 €: cash, and 500 € of it in 10 shares still worth as much; `dong` is what the desktop adds later. */
+  const holdings = (dong = false) =>
+    encryptPortfolio(
+      emptyClient({
+        accounts: [
+          { uuid: 'cash', name: 'Caja', currencyCode: 'EUR' },
+          ...(dong ? [{ uuid: 'vnd', name: 'Dong', currencyCode: 'VND' }] : []),
+        ],
+        portfolios: [{ uuid: 'depot', name: 'Depósito', referenceAccount: 'cash' }],
+        securities: [{ uuid: 'fund', name: 'Fondo', currencyCode: 'EUR', prices: [{ date: 20440n, close: 5_000_000_000n }] }],
+        transactions: [
+          { type: Type.DEPOSIT, account: 'cash', currencyCode: 'EUR', amount: 1_050_000n, date: day },
+          { type: Type.PURCHASE, account: 'cash', portfolio: 'depot', security: 'fund', currencyCode: 'EUR', amount: 50_000n, shares: 1_000_000_000n, date: day },
+          ...(dong ? [{ type: Type.DEPOSIT, account: 'vnd', currencyCode: 'VND', amount: 100_000n, date: day }] : []),
+        ],
+      }),
+      PASSWORD,
+    );
+
+  it('takes the previous figures off the four screens, only of that file, until the desktop fixes it', async () => {
+    const fake = fakeDropbox({ [BASIC]: await holdings(), [MULTI]: fixture('multi.portfolio') });
+    chosen(BASIC, MULTI);
+    open();
+    await unlock(PASSWORD);
+    expect(await total()).toBe('10.500,00 €');
+
+    fake.files[BASIC] = await holdings(true);
+    await menu('Actualizar');
+    await see('No hay tipo de cambio para VND');
+    for (const name of ['Cartera', 'Rendimiento', 'Comparar', 'Añadir']) {
+      await click(name);
+      expect(content()).toBe('No hay tipo de cambio para VNDReintentar');
+      expect(screen.queryByRole('img')).toBeNull();
+    }
+
+    await click('Cartera');
+    await tab('ibkr');
+    expect(await total()).toBe(MULTI_TOTAL);
+    expect(screen.queryByRole('alert')).toBeNull();
+    await tab('fondos');
+    expect(content()).toBe('No hay tipo de cambio para VNDReintentar');
+
+    fake.files[BASIC] = await holdings();
+    await click('Reintentar');
+    expect(await total()).toBe('10.500,00 €');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  const XML_MESSAGE =
+    'Este fichero está en formato XML. En el escritorio guárdalo como binario, con o sin contraseña (menú Archivo > Guardar como).';
+  it.each<[string, () => Promise<Uint8Array>, string]>([
+    [
+      'the ECB fails and no rates cover it',
+      () => encryptPortfolio(deposit(200n, 'USD'), PASSWORD),
+      'No se han podido obtener los tipos de cambio del BCE',
+    ],
+    ['not a portfolio', async () => new TextEncoder().encode('hola'), 'No es un fichero de Portfolio Performance.'],
+    ['XML encrypted', async () => fixture('xml-encrypted.portfolio'), XML_MESSAGE],
+    ['XML without password', async () => fixture('xml-plain.portfolio'), XML_MESSAGE],
+    [
+      'from a newer desktop',
+      () => encryptPortfolio(emptyClient(), PASSWORD, 71),
+      'Este fichero lo ha guardado una versión más nueva del escritorio. Hay que actualizar Portfolio móvil.',
+    ],
+  ])('takes the previous figures off when it is %s', async (_, next, message) => {
+    const fake = fakeDropbox({ [BASIC]: await encryptPortfolio(deposit(100n), PASSWORD) });
+    chosen(BASIC);
+    open();
+    await unlock(PASSWORD);
+    await total();
+
+    fake.files[BASIC] = await next();
+    fake.intercept = (call) => (call.url.includes('ecb') ? new Response('', { status: 500 }) : undefined);
+    await menu('Actualizar');
+    await see(message);
+    expect(content()).toBe(`${message}Reintentar`);
+  });
+
+  it('takes the previous figures off when opening fails for any other reason', async () => {
+    fakeDropbox({ [BASIC]: fondos });
+    chosen(BASIC);
+    open();
+    await unlock(PASSWORD);
+    await total();
+
+    vi.spyOn(crypto.subtle, 'importKey').mockRejectedValueOnce(new Error('boom'));
+    await menu('Actualizar');
+    await see('No se ha podido abrir el fichero.');
+    expect(content()).toBe('No se ha podido abrir el fichero.Reintentar');
+  });
+
+  it('keeps the previous figures while it loads', async () => {
+    const fake = fakeDropbox({ [BASIC]: await encryptPortfolio(deposit(100n), PASSWORD) });
+    chosen(BASIC);
+    open();
+    await unlock(PASSWORD);
+    await total();
+
+    const late = gate();
+    fake.files[BASIC] = await encryptPortfolio(deposit(200n, 'USD'), PASSWORD);
+    fake.intercept = async (call) => {
+      if (!call.url.includes('ecb')) return undefined;
+      await late.held;
+      return new Response('', { status: 500 });
+    };
+    await menu('Actualizar');
+    await waitFor(() => expect(fake.calls.some((call) => call.url.includes('ecb'))).toBe(true), { timeout: 4000 });
+    screen.getByText('Actualizando…');
+    expect(await total()).toBe('1,00 €');
+
+    await late.release();
+    await see('No se han podido obtener los tipos de cambio del BCE');
+    expect(screen.queryByTestId('total')).toBeNull();
+  });
+
+  it.each<[string, () => Response, string]>([
+    ['an error', () => new Response('', { status: 500 }), 'Dropbox ha devuelto un error (500)'],
+    [
+      'that it is not there',
+      () => Response.json({ error_summary: 'path/not_found/.' }, { status: 409 }),
+      'No se encuentra el fichero en Dropbox.',
+    ],
+  ])('keeps the previous figures when Dropbox answers %s', async (_, answer, message) => {
+    const fake = fakeDropbox({ [BASIC]: fondos });
+    chosen(BASIC);
+    open();
+    await unlock(PASSWORD);
+    await total();
+
+    fake.intercept = (call) => (call.url.endsWith('/download') ? answer() : undefined);
+    await menu('Actualizar');
+    await see(message);
+    expect(await total()).toBe(BASIC_TOTAL);
+  });
+});
+
 describe('disconnecting', () => {
   it('forgets the token, the chosen files and the open files', async () => {
     const fake = fakeDropbox(two());
@@ -1017,6 +1157,66 @@ describe('a slow or unavailable ECB', () => {
     expect(JSON.parse(localStorage.getItem(RATES_KEY)!).ecb).toEqual({ USD: '20241:2 204:2' });
   });
 
+  describe('rates that are only in memory', () => {
+    const full = () => {
+      const setItem = Storage.prototype.setItem;
+      vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key, value) {
+        if (key.startsWith('portfolio.rates:')) throw new DOMException('full', 'QuotaExceededError');
+        setItem.call(this, key, value);
+      });
+    };
+
+    /** Reloads and waits for the update to end. */
+    async function refresh(fake: ReturnType<typeof fakeDropbox>) {
+      const before = fake.calls.filter(isEcb).length;
+      await menu('Actualizar');
+      await waitFor(() => expect(fake.calls.filter(isEcb).length).toBeGreaterThan(before));
+      await settled();
+    }
+
+    it('keep the file visible when they could not be stored', async () => {
+      full();
+      const fake = fakeDropbox({ [MULTI]: fixture('multi.portfolio') });
+      chosen(MULTI);
+      await reopen();
+      expect(await total()).toBe(MULTI_TOTAL);
+      await settled();
+
+      fake.intercept = failing;
+      await refresh(fake);
+      await see(notice('31/12/2025'));
+      expect(await total()).toBe(MULTI_TOTAL);
+      expect(screen.queryByRole('alert')).toBeNull();
+    });
+
+    it('are preferred to older stored ones', async () => {
+      const fake = await openedBefore();
+      full();
+      fake.intercept = ecb(usd('2'));
+      await reopen();
+      await waitFor(async () => expect(await total()).toBe(AT_2));
+      await settled();
+
+      fake.intercept = failing;
+      await refresh(fake);
+      expect(await total()).toBe(AT_2);
+    });
+
+    it('are not preferred to stored ones that cover more', async () => {
+      const fake = await openedBefore();
+      fake.intercept = hanging;
+      fake.files[BASIC] = await encryptPortfolio(deposit(100n), PASSWORD);
+      await reopen();
+      expect(await total()).toBe('1,00 €');
+
+      fake.files[BASIC] = dollars;
+      fake.intercept = failing;
+      await refresh(fake);
+      await see(notice('23/12/2025'));
+      expect(await total()).toBe(AT_125);
+    });
+  });
+
   describe('with a movement being added', () => {
     /** 100 US$ in one account; 1000 € in the other, to buy with. */
     const trading = () => {
@@ -1078,6 +1278,28 @@ describe('a slow or unavailable ECB', () => {
       await click('Cartera');
       const accounts = await screen.findByRole('region', { name: 'Cuentas' });
       await waitFor(() => expect(accounts.textContent!.replace(/\s/g, ' ')).toContain('980,00 €'));
+    });
+
+    it('saves with the stored rates on screen when those in memory cover less', async () => {
+      const content = await trading();
+      const fake = await openedBefore(content);
+      fake.intercept = hanging;
+      fake.files[BASIC] = await encryptPortfolio(deposit(100n), PASSWORD);
+      await reopen();
+      await total();
+
+      fake.files[BASIC] = content;
+      fake.intercept = failing;
+      await menu('Actualizar');
+      await see(notice('23/12/2025'));
+      await fill();
+      await click('Revisar');
+      await click('Guardar');
+      await see('Movimiento guardado');
+      await settled();
+      await click('Cartera');
+      // 1000 € between cash and the shares just bought, and 100 US$ at 1.25
+      expect(await total()).toBe('1.080,00 €');
     });
 
     it('still updates, and keeps the notice until then, after saving', async () => {

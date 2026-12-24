@@ -136,6 +136,12 @@ function Session({ appKey }: { appKey: string }) {
       </header>
 
       <main className="page">
+        {/* the screen that says it is gone with the figures: without this the save would look failed */}
+        {!open && portfolios.saved(path) && (
+          <div role="status" className="card notice">
+            <p>Movimiento guardado</p>
+          </div>
+        )}
         {loading && <p role="status">{data ? 'Actualizando…' : 'Cargando…'}</p>}
         {needsPassword ? (
           <Unlock key={path} error={fileError} onUnlock={(password) => portfolios.unlock(path, password)} />

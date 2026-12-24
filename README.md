@@ -131,6 +131,8 @@ npm run oracle -- dump <fichero> <contraseña>
 - Un fichero con movimientos en una moneda sin tipo de cambio (ni en el fichero, ni del BCE, ni fijo) no se puede
   abrir; si solo la usan valores o cuentas sin movimientos, se abre, pero no se comparan ni se les añaden
   movimientos aquí.
+- Si al actualizar o al guardar resulta que el fichero ya no se puede mostrar, desaparecen sus cifras anteriores
+  hasta que se pueda. Sin conexión o si Dropbox falla, se siguen viendo.
 - Los ficheros no se suman entre sí.
 - Lo que estés rellenando vive en memoria: se pierde si cierras o recargas la aplicación, también al volver a
   conectar con Dropbox cuando la sesión ha caducado.

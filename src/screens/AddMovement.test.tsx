@@ -211,8 +211,28 @@ describe('a currency without exchange rates', () => {
     await click('Guardar');
 
     await see('No hay tipo de cambio para TWD');
+    // saved, and nothing that invites to save again
+    expect(screen.getByRole('main').textContent).toBe('Movimiento guardadoNo hay tipo de cambio para TWDReintentar');
     await click('Cartera');
-    screen.getByTestId('total');
+    expect(screen.getByRole('main').textContent).toBe('Movimiento guardadoNo hay tipo de cambio para TWDReintentar');
+    expect(fake.uploads()).toHaveLength(1);
+
+    // the desktop saves a rate for the currency
+    const fixed = await contents(fake.files[FILE]!);
+    fixed.securities.push(
+      ...create(PClientSchema, {
+        securities: [
+          { uuid: 'fx', name: 'USD/TWD', currencyCode: 'USD', targetCurrencyCode: 'TWD', prices: [{ date: 20000n, close: 3_200_000_000n }] },
+        ],
+      }).securities,
+    );
+    fake.files[FILE] = await encryptPortfolio(fixed, PASSWORD);
+    await click('Reintentar');
+    expect(await holdingsOfBrokerA()).toContain('18,34567891');
+    await click('Añadir');
+    await saved();
+    screen.getByRole('button', { name: 'Revisar' });
+    expect(screen.queryByRole('button', { name: 'Guardar' })).toBeNull();
   });
 });
 
@@ -634,6 +654,26 @@ describe('adding a movement', () => {
     await click('Guardar');
     await saved();
     expect(await added(fake.files[FILE]!)).toHaveLength(1);
+  });
+
+  it('keeps a movement not yet saved while the file cannot be shown', async () => {
+    const fake = await openForm();
+    await pick('Alpha SE');
+    await type('Participaciones', '10');
+
+    const good = fake.files[FILE]!;
+    fake.files[FILE] = await encryptPortfolio(await original(), PASSWORD, 71);
+    await click('Menú');
+    await click('Actualizar');
+    await see('Este fichero lo ha guardado una versión más nueva del escritorio. Hay que actualizar Portfolio móvil.');
+    expect(screen.queryByLabelText('Participaciones')).toBeNull();
+    expect(screen.queryByText('Movimiento guardado')).toBeNull();
+
+    fake.files[FILE] = good;
+    await click('Reintentar');
+    await screen.findByRole('button', { name: 'Revisar' }, WAIT);
+    expect(value('Participaciones')).toBe('10');
+    screen.getByRole('button', { name: 'Cambiar valor' });
   });
 
   it('goes back to the connection screen when the session has expired', async () => {

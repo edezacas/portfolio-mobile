@@ -19,7 +19,7 @@ export interface FileState {
   loading: boolean;
   needsPassword?: boolean;
   error?: string;
-  /** stays while a reload is running or has failed */
+  /** of the previous content while a new one is loading or could not be obtained; gone if it cannot be shown */
   data?: {
     client: PClient;
     converter: Converter;
@@ -115,7 +115,9 @@ export function usePortfolioFiles({
     const slot = slots.current.get(path)!;
     const { client } = file;
     const { currencies, essential } = ecbRequest(client);
-    const old = reuse ? slot.rates : loadRates(path);
+    const covers = (rates: Rates) => currencies.every((currency) => rates.asked.includes(currency));
+    // those in memory are never older than the stored ones, which a full storage leaves behind
+    const old = reuse || (slot.rates && covers(slot.rates)) ? slot.rates : loadRates(path);
     /** Always from this content, whose own exchange rates may have changed. Fails if it cannot be valued. */
     const convert = (ecb: EcbRates) => {
       const converter = createConverter(ecb, client.baseCurrency, client.securities);
@@ -130,8 +132,7 @@ export function usePortfolioFiles({
       // the old rates do not cover the new content
     }
     // a file that needs no ECB rate has nothing to update
-    const covered =
-      !!fallback && currencies.length > 0 && currencies.every((currency) => old!.asked.includes(currency));
+    const covered = !!fallback && currencies.length > 0 && covers(old!);
     const done = (converter: Converter, ratesUntil?: number, loading = false) =>
       patch(path, { loading, data: { client, converter, ratesUntil } });
     const showOld = (loading?: boolean) =>
@@ -140,8 +141,8 @@ export function usePortfolioFiles({
     patch(path, { needsPassword: false, error: undefined });
     if (covered && reuse && slot.update === 'done') return showOld();
     if (covered) {
-      // on the first opening: so that a save in the meantime has them
-      slot.rates ??= old;
+      // so that a save in the meantime has them
+      slot.rates = old;
       showOld(true);
     } else patch(path, { loading: true });
 
@@ -165,7 +166,7 @@ export function usePortfolioFiles({
       slot.update = 'failed';
       // after a save, rates that miss a currency value it worse, but hiding what has just been saved is worse still
       if (fallback && (covered || reuse)) showOld();
-      else patch(path, { loading: false, error: message(error) });
+      else patch(path, { loading: false, error: message(error), data: undefined });
     }
   }
 
@@ -205,7 +206,7 @@ export function usePortfolioFiles({
       if (file) await show(path, latest, file);
       else {
         const error = reason ? FILE_ERRORS[reason] : 'No se ha podido abrir el fichero.';
-        patch(path, { loading: false, needsPassword: false, error });
+        patch(path, { loading: false, needsPassword: false, error, data: undefined });
       }
       return;
     }
@@ -270,6 +271,9 @@ export function usePortfolioFiles({
     reload: (path: string) => void load(path),
 
     forgetDrafts: () => setDrafts({}),
+
+    /** Whether the latest movement was saved and nothing has been typed since, also while the file is not shown. */
+    saved: (path: string) => !!drafts[path]?.saved,
 
     open(path: string): OpenFile | undefined {
       const data = states[path]?.data;
