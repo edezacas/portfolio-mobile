@@ -99,6 +99,20 @@ describe('position screen', () => {
     expect(key()).not.toContain('Venta');
   });
 
+  it('hides what is held and moved, but not the price nor the returns', async () => {
+    await openPosition('Beta Inc');
+    await click('Ocultar importes');
+    expect(plain(screen.getByTestId('price'))).toBe('Precio a 23/12/202559,1547 €-0,06 % este año');
+    expect(plain(screen.getByTestId('total'))).toBe('•••• €');
+    expect(plain(screen.getByTestId('gain'))).toBe('•••• € +13,84 % este año');
+    expect(screen.getByText('•••• participaciones')).toBeTruthy();
+    expect(figures()).toEqual({ Comprado: '•••• €', 'Precio medio': '•••• €' });
+    expect(movements().slice(0, 2)).toEqual([
+      'Dividendo•••• US$01/08/2025',
+      'Entrega (saliente) •••• uds.•••• US$15/07/2025Broker B',
+    ]);
+  });
+
   it('has no chart for a security without prices', async () => {
     await openPosition('Epsilon Corp');
     expect(screen.queryByRole('img')).toBeNull();

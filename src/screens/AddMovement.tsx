@@ -5,6 +5,7 @@ import { missingRate } from '../domain/rates';
 import { ConflictError, DropboxError } from '../dropbox/files';
 import type { PTransaction } from '../format/client_pb';
 import { PortfolioFileError } from '../format/portfolioFile';
+import { useMask } from '../ui/amounts';
 import { formatDay, formatInput, formatMoney, formatPrice, formatShares, todayDay } from '../ui/formatters';
 import type { OpenFile } from '../usePortfolioFiles';
 
@@ -214,6 +215,7 @@ function saveError(error: unknown): string {
 export function AddMovement({ file, onClose }: { file: OpenFile; onClose: () => void }) {
   const { draft, setDraft } = file;
   const form = draft?.form ?? emptyForm();
+  const mask = useMask();
   const [search, setSearch] = useState('');
   const [errors, setErrors] = useState<string[]>([]);
 
@@ -406,7 +408,7 @@ export function AddMovement({ file, onClose }: { file: OpenFile; onClose: () => 
       {!security && <p className="secondary">¿No está el valor? Créalo primero en el escritorio.</p>}
 
       <div className="shares">{decimalField('Participaciones', form.shares, (shares) => type({ shares }))}</div>
-      {held !== undefined && <p className="secondary">Tienes {formatShares(held)} participaciones</p>}
+      {held !== undefined && <p className="secondary">Tienes {mask(formatShares(held))} participaciones</p>}
       {overselling && <p className="warning">{OVERSELLING}</p>}
 
       <div className="fields">

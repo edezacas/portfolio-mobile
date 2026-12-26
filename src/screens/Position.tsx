@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { transactionDay } from '../domain/holdings';
 import { position, type SecurityPosition } from '../domain/position';
 import { PTransaction_Type as Type, type PClient, type PSecurity } from '../format/client_pb';
+import { useMask } from '../ui/amounts';
 import {
   formatDay,
   formatMoney,
@@ -40,6 +41,7 @@ export function Position({ security, file, period, onPeriod }: ScreenProps & { s
   const base = client.baseCurrency;
   const foreign = security.currencyCode && security.currencyCode !== base ? security.currencyCode : undefined;
   const [currency, setCurrency] = useState(base);
+  const mask = useMask();
   const today = todayDay();
   const held = useMemo(
     () => position(client, converter.with(currency), uuid, today),
@@ -47,6 +49,7 @@ export function Position({ security, file, period, onPeriod }: ScreenProps & { s
   );
   const gain = useSecurityGain(file, period, uuid, currency);
   const accumulated = useSecurityReturn(file, period, uuid, currency);
+  const shares = mask(formatShares(held.shares));
 
   return (
     <>
@@ -64,24 +67,24 @@ export function Position({ security, file, period, onPeriod }: ScreenProps & { s
         <header className="heading">
           <h2 id="held">Tu posición</h2>
           <span className="secondary">
-            {formatShares(held.shares)} {held.shares === ONE_SHARE ? 'participación' : 'participaciones'}
+            {shares} {shares === '1' ? 'participación' : 'participaciones'}
           </span>
         </header>
         <p className="value" data-testid="total">
-          {formatMoney(held.value, currency)}
+          {mask(formatMoney(held.value, currency))}
         </p>
         <p className="gain" data-testid="gain" aria-live="polite">
-          <strong>{formatSignedMoney(gain, currency)}</strong> <strong>{formatPercent(accumulated)}</strong>{' '}
+          <strong>{mask(formatSignedMoney(gain, currency))}</strong> <strong>{formatPercent(accumulated)}</strong>{' '}
           <span className="secondary">{DURING[period]}</span>
         </p>
         <dl>
           <div>
             <dt className="secondary">Comprado</dt>
-            <dd>{formatMoney(held.cost, currency)}</dd>
+            <dd>{mask(formatMoney(held.cost, currency))}</dd>
           </div>
           <div>
             <dt className="secondary">Precio medio</dt>
-            <dd>{held.costPerShare === undefined ? '—' : formatPrice(held.costPerShare, currency)}</dd>
+            <dd>{held.costPerShare === undefined ? '—' : mask(formatPrice(held.costPerShare, currency))}</dd>
           </div>
         </dl>
       </section>
@@ -89,8 +92,6 @@ export function Position({ security, file, period, onPeriod }: ScreenProps & { s
     </>
   );
 }
-
-const ONE_SHARE = 100_000_000n;
 
 type PriceProps = ScreenProps & { security: PSecurity; held: SecurityPosition; currency: string };
 
@@ -176,6 +177,7 @@ function Price({ security, file, period, onPeriod, held, currency }: PriceProps)
 }
 
 function Movements({ client, uuid }: { client: PClient; uuid: string }) {
+  const mask = useMask();
   const movements = client.transactions
     .filter((transaction) => transaction.security === uuid)
     .sort((a, b) => Number((b.date?.seconds ?? 0n) - (a.date?.seconds ?? 0n)));
@@ -198,9 +200,9 @@ function Movements({ client, uuid }: { client: PClient; uuid: string }) {
               <span className={MARKS[movement.type] ?? 'mark other'} />
               <span>
                 {TYPES[movement.type]}
-                {!!shares && <span className="secondary units"> {formatShares(shares)} uds.</span>}
+                {!!shares && <span className="secondary units"> {mask(formatShares(shares))} uds.</span>}
               </span>
-              <span className="number">{formatMoney(movement.amount, movement.currencyCode)}</span>
+              <span className="number">{mask(formatMoney(movement.amount, movement.currencyCode))}</span>
               <span className="details secondary">
                 <span>{formatDay(transactionDay(movement))}</span>
                 {portfolios.size > 1 && where.length > 0 && <span>{where.join(' → ')}</span>}

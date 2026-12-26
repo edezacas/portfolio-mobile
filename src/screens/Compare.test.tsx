@@ -254,6 +254,19 @@ describe('compare screen', () => {
     expect(await legend()).toEqual(['ibkr+1,13 %', 'Índice-1,57 %']);
   });
 
+  it('hides the gain also in the scale and the description of the chart, but not the returns', async () => {
+    await openScreen(multi());
+    await click('Ocultar importes');
+    expect(await legend()).toEqual(['ibkr+1,13 %', 'Índice-1,57 %']);
+    await click('€');
+    expect(await legend()).toEqual(['ibkr•••• €']);
+    const chart = screen.getByRole('img');
+    expect(chart.getAttribute('aria-label')!.replace(/\s/g, ' ')).toBe(
+      'Ganancia (EUR). ibkr: de •••• € el 07/01/2025 a •••• € el 24/12/2025',
+    );
+    expect(chart.textContent).not.toContain('€');
+  });
+
   it('dates each drawn line with its own last price', async () => {
     await openScreen({ [FIRST]: await datedPortfolio() });
     await toggle('Referencia', 'Con último', 'Último viejo', 'Con futuro');
