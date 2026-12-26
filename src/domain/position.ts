@@ -2,9 +2,11 @@ import {
   PTransaction_Type as Type,
   PTransactionUnit_Type as Unit,
   type PClient,
+  type PSecurity,
   type PTransaction,
 } from '../format/client_pb';
 import { holdings, securityHolding, shareEntries, transactionDay } from './holdings';
+import { firstPriceDay, priceCursor } from './prices';
 import { divide, type Converter } from './rates';
 
 /** What is held of a security over all portfolios, in the currency of the converter. */
@@ -38,6 +40,29 @@ export function position(client: PClient, converter: Converter, uuid: string, da
     cost: BigInt(cost),
     costPerShare: shares === 0 ? undefined : BigInt(Math.round((cost / shares) * 100_000_000 * 1_000_000)),
   };
+}
+
+export interface DayPrice {
+  day: number;
+  /** x1e8, in the currency of the converter */
+  price: bigint;
+  /** the day it is of, earlier when that one has none */
+  priceDay: number;
+}
+
+/** The last known price on each day of a period, from the first one that has any. */
+export function priceHistory(security: PSecurity, converter: Converter, startDay: number, endDay: number): DayPrice[] {
+  const priceOn = priceCursor(security);
+  const history: DayPrice[] = [];
+  for (let day = Math.max(startDay, firstPriceDay(security)); day <= endDay; day++) {
+    const price = priceOn(day);
+    history.push({
+      day,
+      price: converter.convert(price.day, security.currencyCode ?? '', price.value),
+      priceDay: price.day,
+    });
+  }
+  return history;
 }
 
 /** The money earned after the first day, up to the last one: also with what was sold, and after fees and taxes. */

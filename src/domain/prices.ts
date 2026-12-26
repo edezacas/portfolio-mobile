@@ -15,11 +15,17 @@ export function historicPrices(security: Quoted): Price[] {
     .sort((a, b) => a.day - b.day);
 }
 
+/** Those of every price, historic or `latest`. */
+const priceDays = (security: Quoted) =>
+  [...security.prices, ...(security.latest ? [security.latest] : [])].map((price) => Number(price.date));
+
+/** Infinity without prices. */
+export const firstPriceDay = (security: Quoted) =>
+  priceDays(security).reduce((first, day) => Math.min(first, day), Infinity);
+
 /** The day of the newest price, historic or `latest`, up to `day`. */
 export function lastPriceDay(security: PSecurity, day: number): number | undefined {
-  const days = [...security.prices, ...(security.latest ? [security.latest] : [])]
-    .map((price) => Number(price.date))
-    .filter((priced) => priced <= day);
+  const days = priceDays(security).filter((priced) => priced <= day);
   return days.length ? days.reduce((last, priced) => Math.max(last, priced)) : undefined;
 }
 

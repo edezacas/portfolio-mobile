@@ -10,6 +10,11 @@ export interface Series {
   values: number[];
 }
 
+export interface Mark {
+  day: number;
+  hollow: boolean;
+}
+
 /** Widest a character of the tick labels gets. */
 const CHARACTER = 6.5;
 
@@ -22,6 +27,10 @@ export function LineChart({
   day: chosen,
   onDay,
   plain = false,
+  height = plain ? 130 : 380,
+  fit = false,
+  level,
+  marks = [],
 }: {
   label: string;
   series: Series[];
@@ -34,9 +43,15 @@ export function LineChart({
   onDay: (day: number | undefined) => void;
   /** only the lines, from edge to edge */
   plain?: boolean;
+  height?: number;
+  /** the scale covers only the values, not zero */
+  fit?: boolean;
+  /** a value to compare them with, which the scale covers too */
+  level?: number;
+  /** days to point out on the first line */
+  marks?: Mark[];
 }) {
   const [width, containerRef] = useWidth();
-  const height = plain ? 130 : 380;
   const top = 8;
   const bottom = plain ? 8 : 20;
   const right = plain ? 0 : 4;
@@ -51,13 +66,22 @@ export function LineChart({
     }),
   }));
 
-  const ticks = valueTicks(lines.flatMap((line) => line.points.map((point) => point.value)), unit);
+  const values = lines.flatMap((line) => line.points.map((point) => point.value));
+  if (level !== undefined) values.push(level);
+  const ticks = fit ? range(values, unit) : valueTicks(values, unit);
   const low = ticks[0]!;
   const high = ticks.at(-1)!;
   const left = plain ? 0 : Math.max(...ticks.map((tick) => formatTick(tick).length)) * CHARACTER + 6;
   const plot = width - left - right;
   const x = (day: number) => left + (lastDay === firstDay ? 0.5 : (day - firstDay) / (lastDay - firstDay)) * plot;
   const y = (value: number) => top + ((high - value) / (high - low)) * (height - top - bottom);
+
+  const spots = marks.flatMap((mark) => {
+    const at = lines[0]?.points.find((point) => point.day === mark.day);
+    return at ? [{ ...mark, ...at }] : [];
+  });
+  // smaller when there are many, as with a purchase every month
+  const radius = Math.max(2, Math.min(4.5, plot / spots.length / 3));
 
   // the range may have changed since the day was chosen
   const day = chosen === undefined ? undefined : Math.min(lastDay, Math.max(firstDay, chosen));
@@ -134,6 +158,7 @@ export function LineChart({
                 />
               ),
           )}
+        {level !== undefined && <line className="level" x1={left} x2={width - right} y1={y(level)} y2={y(level)} />}
         {lines.map(
           ({ name, color, points }, index) =>
             points.length > 0 && (
@@ -148,21 +173,41 @@ export function LineChart({
               />
             ),
         )}
+        {spots.map((spot, index) => (
+          <circle
+            key={index}
+            className={spot.hollow ? 'hollow' : undefined}
+            // whole also at the edges
+            cx={Math.min(width - radius - 1, Math.max(radius + 1, x(spot.day)))}
+            cy={y(spot.value)}
+            r={radius}
+          />
+        ))}
         {day !== undefined && <line className="cursor" x1={x(day)} x2={x(day)} y1={top} y2={height - bottom} />}
       </svg>
     </div>
   );
 }
 
+/** Whether a level leaves at least half of the height to the values when the scale covers it too. */
+export function isNear(level: number, values: number[]): boolean {
+  const low = values.reduce((a, b) => Math.min(a, b), Infinity);
+  const high = values.reduce((a, b) => Math.max(a, b), -Infinity);
+  return level >= low - (high - low) && level <= high + (high - low);
+}
+
+/** The lowest and the highest value, at least `unit` apart. */
+function range(values: number[], unit: number): [number, number] {
+  const low = values.reduce((a, b) => Math.min(a, b));
+  const high = values.reduce((a, b) => Math.max(a, b));
+  if (high - low >= unit) return [low, high];
+  const centre = (low + high) / 2;
+  return [centre - unit / 2, centre + unit / 2];
+}
+
 /** About four round steps that cover the values and zero. */
 function valueTicks(values: number[], unit: number): number[] {
-  let low = values.reduce((a, b) => Math.min(a, b), 0);
-  let high = values.reduce((a, b) => Math.max(a, b), 0);
-  if (high - low < unit) {
-    const centre = (low + high) / 2;
-    low = centre - unit / 2;
-    high = centre + unit / 2;
-  }
+  const [low, high] = range([0, ...values], unit);
   const rough = (high - low) / 4;
   const magnitude = 10 ** Math.floor(Math.log10(rough));
   const step = magnitude * [1, 2, 5, 10].find((factor) => factor * magnitude >= rough)!;

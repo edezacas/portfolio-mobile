@@ -2,9 +2,9 @@ import { readFileSync } from 'node:fs';
 import { create, type MessageInitShape } from '@bufbuild/protobuf';
 import { timestampFromDate } from '@bufbuild/protobuf/wkt';
 import { describe, expect, it } from 'vitest';
-import { PClientSchema, PTransaction_Type as Type } from '../format/client_pb';
+import { PClientSchema, PSecuritySchema, PTransaction_Type as Type } from '../format/client_pb';
 import { openPortfolioFile } from '../format/portfolioFile';
-import { position, securityGain } from './position';
+import { position, priceHistory, securityGain } from './position';
 import { createConverter } from './rates';
 
 const json = (name: string) => JSON.parse(readFileSync(`test/fixtures/${name}`, 'utf8'));
@@ -47,6 +47,41 @@ describe.each(['multi', 'fx'])('as the desktop computes it in %s', (name) => {
         expect(Number(gain), `${uuid} in ${currency} from ${start} to ${end}`).toBe(values.gain);
       }
     }
+  });
+});
+
+describe('the price day by day', () => {
+  const DAY = 20000;
+  const rates = { USD: [{ day: DAY, rate: '2' }, { day: DAY + 2, rate: '4' }] };
+  const history = (security: MessageInitShape<typeof PSecuritySchema>, start: number, end: number, currency = 'USD') =>
+    priceHistory(create(PSecuritySchema, { currencyCode: 'USD', ...security }), createConverter(rates, currency), start, end);
+  const quote = (day: number, units: bigint) => ({ date: BigInt(day), close: units * 100_000_000n });
+
+  it('keeps the last known price, with its day, until there is another', () => {
+    expect(history({ prices: [quote(DAY, 8n), quote(DAY + 2, 12n)] }, DAY + 1, DAY + 3)).toEqual([
+      { day: DAY + 1, price: 800_000_000n, priceDay: DAY },
+      { day: DAY + 2, price: 1_200_000_000n, priceDay: DAY + 2 },
+      { day: DAY + 3, price: 1_200_000_000n, priceDay: DAY + 2 },
+    ]);
+  });
+
+  it('converts each price at the rate of its own day', () => {
+    expect(history({ prices: [quote(DAY, 8n), quote(DAY + 2, 12n)] }, DAY, DAY + 2, 'EUR').map(({ price }) => price)).toEqual([
+      400_000_000n,
+      400_000_000n,
+      300_000_000n,
+    ]);
+  });
+
+  it('starts with the first price, also when the only one is the latest', () => {
+    expect(history({ prices: [quote(DAY + 1, 8n)] }, DAY - 5, DAY + 2).map(({ day }) => day)).toEqual([DAY + 1, DAY + 2]);
+    expect(history({ latest: quote(DAY + 2, 8n) }, DAY, DAY + 2)).toEqual([
+      { day: DAY + 2, price: 800_000_000n, priceDay: DAY + 2 },
+    ]);
+  });
+
+  it('is empty without prices', () => {
+    expect(history({}, DAY, DAY + 2)).toEqual([]);
   });
 });
 

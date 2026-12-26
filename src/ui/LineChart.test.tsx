@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { formatDay } from './formatters';
-import { LineChart, type Series } from './LineChart';
+import { isNear, LineChart, type Series } from './LineChart';
 
 // 2025-01-06 is day 20094
 const DAY = 20094;
@@ -86,6 +86,64 @@ describe('LineChart', () => {
     expect(points().map((line) => line.length)).toEqual([2]);
     expect(svg().outerHTML).not.toMatch(/NaN|Infinity/);
     expect(svg().getAttribute('aria-label')).toBe('Precios. Uno: de v1 el 06/01/2025 a v3 el 07/01/2025');
+  });
+
+  describe('fitted to its values', () => {
+    const fitted = (values: number[], props: Partial<Parameters<typeof LineChart>[0]> = {}) =>
+      render(
+        <LineChart
+          plain
+          fit
+          height={250}
+          label="Precio"
+          unit={1}
+          format={String}
+          series={[series('Uno', DAY, values)]}
+          day={undefined}
+          onDay={() => {}}
+          {...props}
+        />,
+      );
+    const heights = () => points()[0]!.map(([, y]) => y!);
+
+    it('takes the whole height, without going down to zero', () => {
+      fitted([100, 110, 105]);
+      const [first, top, middle] = heights();
+      expect(top).toBeLessThan(25);
+      expect(first).toBeGreaterThan(200);
+      expect(middle).toBeCloseTo((first! + top!) / 2, 6);
+    });
+
+    it('makes room for the level it is compared with', () => {
+      fitted([100, 110], { level: 95 });
+      const level = Number(svg().querySelector('line.level')!.getAttribute('y1'));
+      const [first, top] = heights();
+      // from 110 down to 95 there is half as much again as down to 100
+      expect((level - top!) / (first! - top!)).toBeCloseTo(1.5, 6);
+      expect(level).toBeLessThan(250);
+    });
+
+    it('puts the marks on the line, within the edges, and leaves out those of other days', () => {
+      fitted([100, 110, 105], {
+        marks: [{ day: DAY, hollow: false }, { day: DAY + 1, hollow: true }, { day: DAY + 9, hollow: false }],
+      });
+      const marks = [...svg().querySelectorAll('circle')];
+      expect(marks.map((mark) => Number(mark.getAttribute('cy')))).toEqual(heights().slice(0, 2));
+      expect(marks.map((mark) => mark.classList.contains('hollow'))).toEqual([false, true]);
+      expect(Number(marks[0]!.getAttribute('cx'))).toBeGreaterThan(0);
+    });
+
+    it('keeps a usable scale when the price does not move', () => {
+      fitted([100, 100]);
+      expect(svg().outerHTML).not.toMatch(/NaN|Infinity/);
+    });
+  });
+
+  it('tells whether a level is near enough to leave half of the height to the values', () => {
+    expect(isNear(91, [100, 110])).toBe(true);
+    expect(isNear(119, [100, 110])).toBe(true);
+    expect(isNear(89, [100, 110])).toBe(false);
+    expect(isNear(121, [100, 110])).toBe(false);
   });
 
   it.each([

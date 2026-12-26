@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { transactionDay } from '../domain/holdings';
-import { position } from '../domain/position';
+import { position, type SecurityPosition } from '../domain/position';
 import { PTransaction_Type as Type, type PClient, type PSecurity } from '../format/client_pb';
 import {
   formatDay,
@@ -11,9 +11,10 @@ import {
   formatSignedMoney,
   todayDay,
 } from '../ui/formatters';
+import { isNear, LineChart } from '../ui/LineChart';
 import { DURING, PeriodSelector } from '../ui/PeriodSelector';
 import type { ScreenProps } from '../usePortfolioFiles';
-import { useSecurityGain, useSecurityReturn } from './usePerformance';
+import { useSecurityGain, useSecurityPrices, useSecurityReturn } from './usePerformance';
 
 /** The names of the desktop. */
 const TYPES: Partial<Record<Type, string>> = {
@@ -29,7 +30,10 @@ const TYPES: Partial<Record<Type, string>> = {
   [Type.FEE_REFUND]: 'Reembolso de comisiones',
 };
 
-/** A security of the file over all portfolios: what is held of it, what it has earned and its movements. */
+/** How a movement is pointed out, in the chart and in the list. */
+const MARKS: Partial<Record<Type, string>> = { [Type.PURCHASE]: 'mark', [Type.SALE]: 'mark hollow' };
+
+/** A security of the file over all portfolios: its price, what is held of it, what it has earned and its movements. */
 export function Position({ security, file, period, onPeriod }: ScreenProps & { security: PSecurity }) {
   const { client, converter } = file;
   const { uuid } = security;
@@ -46,44 +50,127 @@ export function Position({ security, file, period, onPeriod }: ScreenProps & { s
 
   return (
     <>
-      <p className="total" data-testid="total">
-        {formatMoney(held.value, currency)}
-      </p>
-      <p className="gain" data-testid="gain" aria-live="polite">
-        <strong>{formatSignedMoney(gain, currency)}</strong> <strong>{formatPercent(accumulated)}</strong>{' '}
-        <span className="secondary">{DURING[period]}</span>
-      </p>
-      <PeriodSelector period={period} onPeriod={onPeriod} />
       {foreign && (
-        <div className="tools">
-          <div role="group" aria-label="Moneda" className="switch">
-            {[base, foreign].map((code) => (
-              <button key={code} type="button" aria-pressed={code === currency} onClick={() => setCurrency(code)}>
-                {code}
-              </button>
-            ))}
-          </div>
+        <div role="group" aria-label="Moneda" className="switch">
+          {[base, foreign].map((code) => (
+            <button key={code} type="button" aria-pressed={code === currency} onClick={() => setCurrency(code)}>
+              {code}
+            </button>
+          ))}
         </div>
       )}
-      <dl className="rows">
-        <div>
-          <dt>Participaciones</dt>
-          <dd>{formatShares(held.shares)}</dd>
-        </div>
-        <div>
-          <dt>Precio actual ({formatDay(held.priceDay)})</dt>
-          <dd>{formatPrice(held.price, currency)}</dd>
-        </div>
-        <div>
-          <dt>Comprado</dt>
-          <dd>{formatMoney(held.cost, currency)}</dd>
-        </div>
-        <div>
-          <dt>Precio medio de compra</dt>
-          <dd>{held.costPerShare === undefined ? '—' : formatPrice(held.costPerShare, currency)}</dd>
-        </div>
-      </dl>
+      <Price security={security} file={file} period={period} onPeriod={onPeriod} held={held} currency={currency} />
+      <section aria-labelledby="held" className="card held">
+        <header className="heading">
+          <h2 id="held">Tu posición</h2>
+          <span className="secondary">
+            {formatShares(held.shares)} {held.shares === ONE_SHARE ? 'participación' : 'participaciones'}
+          </span>
+        </header>
+        <p className="value" data-testid="total">
+          {formatMoney(held.value, currency)}
+        </p>
+        <p className="gain" data-testid="gain" aria-live="polite">
+          <strong>{formatSignedMoney(gain, currency)}</strong> <strong>{formatPercent(accumulated)}</strong>{' '}
+          <span className="secondary">{DURING[period]}</span>
+        </p>
+        <dl>
+          <div>
+            <dt className="secondary">Comprado</dt>
+            <dd>{formatMoney(held.cost, currency)}</dd>
+          </div>
+          <div>
+            <dt className="secondary">Precio medio</dt>
+            <dd>{held.costPerShare === undefined ? '—' : formatPrice(held.costPerShare, currency)}</dd>
+          </div>
+        </dl>
+      </section>
       <Movements client={client} uuid={uuid} />
+    </>
+  );
+}
+
+const ONE_SHARE = 100_000_000n;
+
+type PriceProps = ScreenProps & { security: PSecurity; held: SecurityPosition; currency: string };
+
+/** The price today, or on the day chosen in the chart, and how it has moved in the period. */
+function Price({ security, file, period, onPeriod, held, currency }: PriceProps) {
+  const history = useSecurityPrices(file, period, security, currency);
+  const [day, setDay] = useState<number>();
+
+  const first = history[0];
+  // the period may have moved on since the day was chosen
+  const chosen = history.find((entry) => entry.day === day);
+  const { price, priceDay } = chosen ?? held;
+
+  const values = history.map((entry) => Number(entry.price));
+  const average = held.costPerShare === undefined ? undefined : Number(held.costPerShare);
+  // far from the prices it would flatten them
+  const level = average !== undefined && isNear(average, values) ? average : undefined;
+  const marked = file.client.transactions.flatMap((transaction) => {
+    const { type } = transaction;
+    const on = transactionDay(transaction);
+    if (transaction.security !== security.uuid || !MARKS[type] || !first || on < first.day) return [];
+    return [{ day: on, hollow: type === Type.SALE }];
+  });
+
+  return (
+    <>
+      <div data-testid="price" aria-live="polite">
+        <p className="secondary quoted">Precio a {formatDay(priceDay)}</p>
+        <p className="total">{formatPrice(price, currency)}</p>
+        {first && first.price > 0n && (
+          <p className="gain">
+            <strong>{formatPercent(Number(price) / Number(first.price) - 1)}</strong>{' '}
+            <span className="secondary">{chosen ? 'hasta ese día' : DURING[period]}</span>
+          </p>
+        )}
+      </div>
+      {first && (
+        <>
+          <LineChart
+            plain
+            fit
+            height={250}
+            label="Evolución del precio"
+            series={[{ name: security.name, color: 'var(--series-1)', days: history.map((entry) => entry.day), values }]}
+            format={(value) => formatPrice(BigInt(value), currency)}
+            unit={Math.max(1, Number(held.price) / 100)}
+            level={level}
+            marks={marked}
+            day={day}
+            onDay={setDay}
+          />
+          <ul aria-label="Leyenda" className="marks secondary">
+            {marked.some(({ hollow }) => !hollow) && (
+              <li>
+                <span className="mark" />
+                Compra
+              </li>
+            )}
+            {marked.some(({ hollow }) => hollow) && (
+              <li>
+                <span className="mark hollow" />
+                Venta
+              </li>
+            )}
+            {level !== undefined && (
+              <li>
+                <span className="dashes" />
+                Tu precio medio
+              </li>
+            )}
+          </ul>
+        </>
+      )}
+      <PeriodSelector
+        period={period}
+        onPeriod={(next) => {
+          setDay(undefined);
+          onPeriod(next);
+        }}
+      />
     </>
   );
 }
@@ -107,12 +194,15 @@ function Movements({ client, uuid }: { client: PClient; uuid: string }) {
           const shares = movement.portfolio ? movement.shares : undefined;
           const where = [movement.portfolio, movement.otherPortfolio].flatMap((id) => (id ? [names.get(id)] : []));
           return (
-            <li key={movement.uuid} className="row">
-              <span>{TYPES[movement.type]}</span>
+            <li key={movement.uuid} className="row marked">
+              <span className={MARKS[movement.type] ?? 'mark other'} />
+              <span>
+                {TYPES[movement.type]}
+                {!!shares && <span className="secondary units"> {formatShares(shares)} uds.</span>}
+              </span>
               <span className="number">{formatMoney(movement.amount, movement.currencyCode)}</span>
               <span className="details secondary">
                 <span>{formatDay(transactionDay(movement))}</span>
-                {!!shares && <span>{formatShares(shares)} uds.</span>}
                 {portfolios.size > 1 && where.length > 0 && <span>{where.join(' → ')}</span>}
               </span>
             </li>

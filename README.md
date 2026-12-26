@@ -11,10 +11,11 @@ Hace:
 - Abre los ficheros `.portfolio` binarios que elijas en tu Dropbox, con contraseña (cada uno la suya) o sin ella,
   y los guarda en el mismo formato en el que estaban.
 - **Inicio**: total, ganancia y rentabilidad por periodo, posiciones y saldos de las cuentas. Cada posición lleva su
-  peso en el total y la rentabilidad (TTWROR) del valor en el periodo.
-- **Posición**, al tocar una: valor, precio actual, participaciones, lo comprado, su precio medio, lo ganado en el
-  periodo y todas sus transacciones. En los valores de otra moneda, las cifras se pueden ver también en ella.
-  Al tocar la gráfica se lee lo ganado hasta ese día; el total es siempre el actual.
+  peso en el total y la rentabilidad (TTWROR) del valor en el periodo. Al tocar la gráfica se lee lo ganado hasta ese
+  día; el total es siempre el actual.
+- **Posición**, al tocar una: gráfica del precio en el periodo, con tus compras, tus ventas y tu precio medio;
+  participaciones, valor, lo ganado en el periodo, lo comprado y todas las transacciones. En los valores de otra moneda,
+  las cifras y la gráfica se pueden ver también en ella. Al tocar la gráfica se lee el precio de ese día.
 - **Comparar**: la rentabilidad de la cartera frente a otros valores del fichero, o solo su ganancia en dinero.
 - **Añadir**: una compra o una venta, que se guarda en el propio fichero.
 - Pone al día los precios de los valores que en el escritorio usan Yahoo Finance, también los días que falten. Solo se

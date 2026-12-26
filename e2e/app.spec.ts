@@ -110,6 +110,8 @@ test('from connecting to adding a purchase', async ({ page }, testInfo) => {
   expect(await page.evaluate(() => window.scrollY)).toBe(0);
   await page.getByRole('button', { name: 'USD' }).click();
   await expect(page.getByTestId('total')).toContainText('US$');
+  await page.getByRole('img', { name: /Evolución del precio/ }).tap();
+  await expect(page.getByTestId('price')).toContainText('hasta ese día');
   await fitsWidth(page);
   await page.goBack();
   await expect(broker).toBeVisible();

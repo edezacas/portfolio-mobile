@@ -1,8 +1,8 @@
 import { useMemo } from 'react';
 import { firstTransactionDay, performance, securityPerformance } from '../domain/performance';
 import { periodStart, type Period } from '../domain/period';
-import { securityGain } from '../domain/position';
-import type { PClient } from '../format/client_pb';
+import { priceHistory, securityGain } from '../domain/position';
+import type { PClient, PSecurity } from '../format/client_pb';
 import { todayDay } from '../ui/formatters';
 import type { OpenFile } from '../usePortfolioFiles';
 
@@ -40,6 +40,15 @@ export function useSecurityGain({ client, converter }: OpenFile, period: Period,
   return useMemo(
     () => securityGain(client, converter.with(currency), uuid, securityPeriodStart(client, period, today), today),
     [client, converter, period, uuid, currency, today],
+  );
+}
+
+/** The price of a security of the file on each day of the same period, in the given currency. */
+export function useSecurityPrices({ client, converter }: OpenFile, period: Period, security: PSecurity, currency: string) {
+  const today = todayDay();
+  return useMemo(
+    () => priceHistory(security, converter.with(currency), securityPeriodStart(client, period, today), today),
+    [client, converter, period, security, currency, today],
   );
 }
 
