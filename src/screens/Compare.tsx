@@ -1,8 +1,9 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { benchmarkSeries, desktopBenchmarks } from '../domain/benchmark';
 import { holdings } from '../domain/holdings';
 import { lastPriceDay } from '../domain/prices';
 import { missingRate } from '../domain/rates';
+import { chartImage, download, type Label } from '../ui/chartImage';
 import { currencySymbol, formatDay, formatPercent, formatSignedMoney, todayDay } from '../ui/formatters';
 import { LineChart } from '../ui/LineChart';
 import { PeriodSelector } from '../ui/PeriodSelector';
@@ -28,6 +29,7 @@ export function CompareScreen({ file, period, onPeriod }: ScreenProps) {
   const [choosing, setChoosing] = useState(false);
   const [inMoney, setInMoney] = useState(false);
   const [day, setDay] = useState<number>();
+  const chartRef = useRef<HTMLDivElement>(null);
 
   const securities = useMemo(
     () => client.securities.filter((security) => !security.isRetired).sort((a, b) => a.name.localeCompare(b.name, 'es')),
@@ -84,6 +86,25 @@ export function CompareScreen({ file, period, onPeriod }: ScreenProps) {
     return value !== undefined && Number.isFinite(value) ? format(value) : '—';
   }
 
+  const labels = lines.map((line): Label => {
+    const drawn = drawable(line);
+    return {
+      name: line.name,
+      color: line.color,
+      figure: drawn ? reading(line) : line.note!,
+      drawn,
+      priced: drawn && line.priceDay !== undefined ? `precio a ${formatDay(line.priceDay)}` : undefined,
+    };
+  });
+  const until = day ?? perf.days.at(-1)!;
+
+  async function saveImage() {
+    const chart = chartRef.current!.querySelector('svg')!;
+    const image = await chartImage(`${label} · hasta el ${formatDay(until)}`, labels, chart);
+    const date = new Date(until * 86_400_000).toISOString().slice(0, 10);
+    if (image) download(image, `${portfolio.name} ${date}.png`);
+  }
+
   function toggle(uuid: string) {
     const next = [...choice];
     const slot = next.indexOf(uuid);
@@ -102,21 +123,15 @@ export function CompareScreen({ file, period, onPeriod }: ScreenProps) {
       <div className="comparison">
         <div className="readings">
           <p className="secondary" aria-live="polite">
-            Hasta el {formatDay(day ?? perf.days.at(-1)!)}
+            Hasta el {formatDay(until)}
           </p>
           <ul className="legend" aria-label="Leyenda">
-            {lines.map((line, index) => (
+            {labels.map(({ name, color, figure, drawn, priced }, index) => (
               <li key={index} className="key">
-                <span className="swatch" style={{ background: line.color }} />
-                <span className="name ellipsis">{line.name}</span>
-                {drawable(line) ? (
-                  <span className="number">{reading(line)}</span>
-                ) : (
-                  <span className="number secondary">{line.note}</span>
-                )}
-                {drawable(line) && line.priceDay !== undefined && (
-                  <span className="priced secondary">precio a {formatDay(line.priceDay)}</span>
-                )}
+                <span className="swatch" style={{ background: color }} />
+                <span className="name ellipsis">{name}</span>
+                <span className={drawn ? 'number' : 'number secondary'}>{figure}</span>
+                {priced && <span className="priced secondary">{priced}</span>}
               </li>
             ))}
           </ul>
@@ -127,7 +142,7 @@ export function CompareScreen({ file, period, onPeriod }: ScreenProps) {
             <p className="secondary">Elige en «Cambiar referencias» con qué comparar la cartera.</p>
           )}
         </div>
-        <div>
+        <div ref={chartRef}>
           <LineChart
             label={label}
             series={lines.filter(drawable)}
@@ -151,6 +166,11 @@ export function CompareScreen({ file, period, onPeriod }: ScreenProps) {
                 Cambiar referencias
               </button>
             )}
+            <button type="button" className="save" aria-label="Guardar como imagen" onClick={saveImage}>
+              <svg className="icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M12 4v11M7 10l5 5 5-5M5 20h14" />
+              </svg>
+            </button>
             <div role="group" aria-label="Unidad" className="switch">
               <button type="button" aria-pressed={!inMoney} onClick={() => setInMoney(false)}>
                 %
