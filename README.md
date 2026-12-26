@@ -17,6 +17,7 @@ Hace:
   participaciones, valor, lo ganado en el periodo, lo comprado y todas las transacciones. En los valores de otra moneda,
   las cifras y la gráfica se pueden ver también en ella. Al tocar la gráfica se lee el precio de ese día.
 - **Comparar**: la rentabilidad de la cartera frente a otros valores del fichero, o solo su ganancia en dinero.
+  La gráfica se puede guardar como imagen PNG, con los nombres y las cifras de la leyenda.
 - **Añadir**: una compra o una venta, que se guarda en el propio fichero.
 - Pone al día los precios de los valores que en el escritorio usan Yahoo Finance, también los días que falten. Solo se
   ven en la aplicación: no se guardan en el fichero.

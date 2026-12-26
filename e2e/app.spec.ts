@@ -160,6 +160,17 @@ test('from connecting to adding a purchase', async ({ page }, testInfo) => {
   await expect(page.getByRole('list', { name: 'Leyenda' })).toBeVisible();
   await fitsWidth(page);
   await fillsLandscape(page);
+  const saving = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Guardar como imagen' }).click();
+  const image = await saving;
+  expect(image.suggestedFilename()).toBe('ibkr 2026-02-10.png');
+  await image.saveAs(testInfo.outputPath('comparison.png'));
+  const png = readFileSync(testInfo.outputPath('comparison.png'));
+  expect(png.subarray(1, 4).toString()).toBe('PNG');
+  // the chart with its margins, three times as large, and the legend above it
+  const chart = (await page.locator('.chart svg').boundingBox())!;
+  expect(png.readUInt32BE(16)).toBe(Math.round((chart.width + 40) * 3));
+  expect(png.readUInt32BE(20)).toBeGreaterThan((chart.height + 100) * 3);
   await page.getByRole('button', { name: 'Cambiar referencias' }).click();
   await expect(page.getByRole('dialog', { name: 'Referencias' })).toBeVisible();
   await fitsWidth(page);
