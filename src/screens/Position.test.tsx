@@ -107,6 +107,8 @@ describe('position screen', () => {
     expect(plain(screen.getByTestId('gain'))).toBe('•••• € +13,84 % este año');
     expect(screen.getByText('•••• participaciones')).toBeTruthy();
     expect(figures()).toEqual({ Comprado: '•••• €', 'Precio medio': '•••• €' });
+    expect(document.querySelector('.chart .level')).toBeNull();
+    expect(screen.queryByText('Tu precio medio')).toBeNull();
     expect(movements().slice(0, 2)).toEqual([
       'Dividendo•••• US$01/08/2025',
       'Entrega (saliente) •••• uds.•••• US$15/07/2025Broker B',

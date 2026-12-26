@@ -19,8 +19,9 @@ Hace:
 - **Comparar**: la rentabilidad de la cartera frente a otros valores del fichero, o solo su ganancia en dinero.
   La gráfica se puede guardar como imagen PNG, con los nombres y las cifras de la leyenda.
 - **Ocultar importes**, con el ojo de la cabecera, para enseñar la pantalla: tapa el patrimonio, las ganancias, lo
-  comprado, los saldos y las participaciones, también en la imagen guardada. Siguen a la vista los porcentajes y los
-  precios de mercado, y las cifras del movimiento que estés añadiendo. Se queda como lo dejes al cerrar la aplicación.
+  comprado, el precio medio, los saldos y las participaciones, también en la imagen guardada. Siguen a la vista el peso
+  y la rentabilidad, el precio de mercado en la pantalla de cada posición y las cifras del movimiento que estés
+  añadiendo. Se queda como lo dejes al cerrar la aplicación.
 - **Añadir**: una compra o una venta, que se guarda en el propio fichero.
 - Pone al día los precios de los valores que en el escritorio usan Yahoo Finance, también los días que falten. Solo se
   ven en la aplicación: no se guardan en el fichero.

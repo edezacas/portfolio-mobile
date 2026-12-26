@@ -119,10 +119,10 @@ describe('home screen', () => {
     expect(await text('total')).toBe('•••• €');
     expect(await gain()).toBe('•••• € +1,13 % este año');
     const rows = screen.getAllByRole('listitem').map((row) => row.textContent!.replace(/\s/g, ' '));
-    expect(rows.find((row) => row.startsWith('Beta Inc'))).toMatch(/^Beta Inc•••• €2,2 %•••• × \d.*\+13,84 %$/);
-    // the subtotals and balances too: the only amounts left are the market prices
+    expect(rows.find((row) => row.startsWith('Beta Inc'))).toMatch(/^Beta Inc•••• €2,2 %\+13,84 %$/);
+    // the subtotals and balances too
     const page = screen.getByRole('main').textContent!.replace(/\s/g, ' ');
-    expect(page.replace(/× [\d.,]+/g, '')).not.toMatch(/\d (€|US\$|£|GBP)/);
+    expect(page).not.toMatch(/\d (€|US\$|£|GBP)/);
 
     await click('Mostrar importes');
     expect(await text('total')).toBe('27.862,37 €');

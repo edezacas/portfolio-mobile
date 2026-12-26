@@ -1,8 +1,8 @@
-import { useMemo, useState } from 'react';
+import { use, useMemo, useState } from 'react';
 import { transactionDay } from '../domain/holdings';
 import { position, type SecurityPosition } from '../domain/position';
 import { PTransaction_Type as Type, type PClient, type PSecurity } from '../format/client_pb';
-import { useMask } from '../ui/amounts';
+import { AmountsHidden, useMask } from '../ui/amounts';
 import {
   formatDay,
   formatMoney,
@@ -99,6 +99,7 @@ type PriceProps = ScreenProps & { security: PSecurity; held: SecurityPosition; c
 function Price({ security, file, period, onPeriod, held, currency }: PriceProps) {
   const history = useSecurityPrices(file, period, security, currency);
   const [day, setDay] = useState<number>();
+  const hidden = use(AmountsHidden);
 
   const first = history[0];
   // the period may have moved on since the day was chosen
@@ -107,8 +108,8 @@ function Price({ security, file, period, onPeriod, held, currency }: PriceProps)
 
   const values = history.map((entry) => Number(entry.price));
   const average = held.costPerShare === undefined ? undefined : Number(held.costPerShare);
-  // far from the prices it would flatten them
-  const level = average !== undefined && isNear(average, values) ? average : undefined;
+  // far from the prices it would flatten them, and its height among them gives it away
+  const level = !hidden && average !== undefined && isNear(average, values) ? average : undefined;
   const marked = file.client.transactions.flatMap((transaction) => {
     const { type } = transaction;
     const on = transactionDay(transaction);

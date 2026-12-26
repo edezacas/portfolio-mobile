@@ -1,6 +1,6 @@
-import { useMemo, useState } from 'react';
+import { use, useMemo, useState } from 'react';
 import { holdings, type Holdings } from '../domain/holdings';
-import { useMask } from '../ui/amounts';
+import { AmountsHidden, useMask } from '../ui/amounts';
 import {
   formatDay,
   formatMoney,
@@ -81,6 +81,7 @@ type PositionsProps = Pick<HomeProps, 'file' | 'period' | 'onPosition'> & { held
 
 function Positions({ held: { total, pricesDay, portfolios, accounts }, file, period, onPosition }: PositionsProps) {
   const currency = file.client.baseCurrency;
+  const hidden = use(AmountsHidden);
   const mask = useMask();
   const base = (cents: bigint) => mask(formatMoney(cents, currency));
   const weight = (cents: bigint) => Number(cents) / Number(total);
@@ -121,10 +122,15 @@ function Positions({ held: { total, pricesDay, portfolios, accounts }, file, per
                         {formatWeight(weight(position.baseValue))}
                       </span>
                     )}
-                    <span>
-                      {mask(formatShares(position.shares))} × {formatPrice(position.price, position.currency || currency)}
-                    </span>
-                    {position.priceDay < pricesDay! && <span>{formatDay(position.priceDay)}</span>}
+                    {/* without the shares, the price could be taken for the one that was paid */}
+                    {!hidden && (
+                      <>
+                        <span>
+                          {formatShares(position.shares)} × {formatPrice(position.price, position.currency || currency)}
+                        </span>
+                        {position.priceDay < pricesDay! && <span>{formatDay(position.priceDay)}</span>}
+                      </>
+                    )}
                     <Return file={file} period={period} uuid={position.uuid} />
                   </span>
                   {largest > 0 && (
