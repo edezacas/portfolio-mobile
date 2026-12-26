@@ -66,6 +66,23 @@ const fitsWidth = async (page: Page) => {
   await page.setViewportSize({ width, height });
 };
 
+/** On its side the app takes the whole width, and the chart, at times beside its legend, is seen whole with its periods. */
+const fillsLandscape = async (page: Page) => {
+  const upright = page.viewportSize()!;
+  for (const size of [{ width: 844, height: 390 }, { width: 568, height: 320 }]) {
+    await page.setViewportSize(size);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(size.width);
+    const main = (await page.getByRole('main').boundingBox())!;
+    expect(main.width).toBe(size.width);
+    const chart = page.locator('.chart svg');
+    await expect.poll(async () => (await chart.boundingBox())!.width).toBeGreaterThan(size.width * 0.5);
+    const top = (await chart.boundingBox())!.y;
+    const periods = (await page.locator('.periods').boundingBox())!;
+    expect(periods.y + periods.height - top).toBeLessThanOrEqual(size.height);
+  }
+  await page.setViewportSize(upright);
+};
+
 test('from connecting to adding a purchase', async ({ page }, testInfo) => {
   const problems: string[] = [];
   page.on('console', (message) => message.type() === 'error' && problems.push(message.text()));
@@ -98,6 +115,7 @@ test('from connecting to adding a purchase', async ({ page }, testInfo) => {
   const broker = page.getByRole('region', { name: /Broker A/ });
   await expect(broker).toContainText('8,34567891');
   await fitsWidth(page);
+  await fillsLandscape(page);
 
   // the whole row opens the security, not only its name, and the back button returns to the same place of the list
   const beta = page.getByRole('region', { name: /Broker B/ }).getByRole('listitem').filter({ hasText: 'Beta Inc' });
@@ -113,6 +131,7 @@ test('from connecting to adding a purchase', async ({ page }, testInfo) => {
   await page.getByRole('img', { name: /Evolución del precio/ }).tap();
   await expect(page.getByTestId('price')).toContainText('hasta ese día');
   await fitsWidth(page);
+  await fillsLandscape(page);
   await page.goBack();
   await expect(broker).toBeVisible();
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(scrolled);
@@ -140,6 +159,7 @@ test('from connecting to adding a purchase', async ({ page }, testInfo) => {
   await page.getByRole('button', { name: 'Comparar' }).click();
   await expect(page.getByRole('list', { name: 'Leyenda' })).toBeVisible();
   await fitsWidth(page);
+  await fillsLandscape(page);
   await page.getByRole('button', { name: 'Cambiar referencias' }).click();
   await expect(page.getByRole('dialog', { name: 'Referencias' })).toBeVisible();
   await fitsWidth(page);
