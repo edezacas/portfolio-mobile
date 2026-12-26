@@ -99,62 +99,67 @@ export function CompareScreen({ file, period, onPeriod }: ScreenProps) {
 
   return (
     <>
-      <p className="secondary" aria-live="polite">
-        Hasta el {formatDay(day ?? perf.days.at(-1)!)}
-      </p>
-      <ul className="legend" aria-label="Leyenda">
-        {lines.map((line, index) => (
-          <li key={index} className="key">
-            <span className="swatch" style={{ background: line.color }} />
-            <span className="name ellipsis">{line.name}</span>
-            {drawable(line) ? (
-              <span className="number">{reading(line)}</span>
-            ) : (
-              <span className="number secondary">{line.note}</span>
-            )}
-            {drawable(line) && line.priceDay !== undefined && (
-              <span className="priced secondary">precio a {formatDay(line.priceDay)}</span>
-            )}
-          </li>
-        ))}
-      </ul>
-      {inMoney && (
-        <p className="secondary">Ganancia del periodo, sin ingresos ni retiradas; no es el valor de la cartera.</p>
-      )}
-      {!inMoney && count === 0 && (
-        <p className="secondary">Elige en «Cambiar referencias» con qué comparar la cartera.</p>
-      )}
+      <div className="comparison">
+        <div className="readings">
+          <p className="secondary" aria-live="polite">
+            Hasta el {formatDay(day ?? perf.days.at(-1)!)}
+          </p>
+          <ul className="legend" aria-label="Leyenda">
+            {lines.map((line, index) => (
+              <li key={index} className="key">
+                <span className="swatch" style={{ background: line.color }} />
+                <span className="name ellipsis">{line.name}</span>
+                {drawable(line) ? (
+                  <span className="number">{reading(line)}</span>
+                ) : (
+                  <span className="number secondary">{line.note}</span>
+                )}
+                {drawable(line) && line.priceDay !== undefined && (
+                  <span className="priced secondary">precio a {formatDay(line.priceDay)}</span>
+                )}
+              </li>
+            ))}
+          </ul>
+          {inMoney && (
+            <p className="secondary">Ganancia del periodo, sin ingresos ni retiradas; no es el valor de la cartera.</p>
+          )}
+          {!inMoney && count === 0 && (
+            <p className="secondary">Elige en «Cambiar referencias» con qué comparar la cartera.</p>
+          )}
+        </div>
+        <div>
+          <LineChart
+            label={label}
+            series={lines.filter(drawable)}
+            format={format}
+            formatTick={(value) => format(value, 0)}
+            unit={inMoney ? 1000 : 0.01}
+            day={day}
+            onDay={setDay}
+          />
+          <PeriodSelector
+            period={period}
+            onPeriod={(next) => {
+              setDay(undefined);
+              onPeriod(next);
+            }}
+          />
 
-      <LineChart
-        label={label}
-        series={lines.filter(drawable)}
-        format={format}
-        formatTick={(value) => format(value, 0)}
-        unit={inMoney ? 1000 : 0.01}
-        day={day}
-        onDay={setDay}
-      />
-      <PeriodSelector
-        period={period}
-        onPeriod={(next) => {
-          setDay(undefined);
-          onPeriod(next);
-        }}
-      />
-
-      <div className="tools">
-        {!inMoney && (
-          <button type="button" onClick={() => setChoosing(true)}>
-            Cambiar referencias
-          </button>
-        )}
-        <div role="group" aria-label="Unidad" className="switch">
-          <button type="button" aria-pressed={!inMoney} onClick={() => setInMoney(false)}>
-            %
-          </button>
-          <button type="button" aria-pressed={inMoney} onClick={() => setInMoney(true)}>
-            {currencySymbol(currency)}
-          </button>
+          <div className="tools">
+            {!inMoney && (
+              <button type="button" onClick={() => setChoosing(true)}>
+                Cambiar referencias
+              </button>
+            )}
+            <div role="group" aria-label="Unidad" className="switch">
+              <button type="button" aria-pressed={!inMoney} onClick={() => setInMoney(false)}>
+                %
+              </button>
+              <button type="button" aria-pressed={inMoney} onClick={() => setInMoney(true)}>
+                {currencySymbol(currency)}
+              </button>
+            </div>
+          </div>
         </div>
       </div>
 

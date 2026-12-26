@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react';
 import { formatDay } from './formatters';
 
 export interface Series {
@@ -27,7 +27,7 @@ export function LineChart({
   day: chosen,
   onDay,
   plain = false,
-  height = plain ? 130 : 380,
+  height: usual = plain ? 130 : 380,
   fit = false,
   level,
   marks = [],
@@ -43,6 +43,7 @@ export function LineChart({
   onDay: (day: number | undefined) => void;
   /** only the lines, from edge to edge */
   plain?: boolean;
+  /** with the phone upright; on its side the styles fit it to the screen */
   height?: number;
   /** the scale covers only the values, not zero */
   fit?: boolean;
@@ -51,7 +52,7 @@ export function LineChart({
   /** days to point out on the first line */
   marks?: Mark[];
 }) {
-  const [width, containerRef] = useWidth();
+  const [{ width, height }, containerRef] = useSize(usual);
   const top = 8;
   const bottom = plain ? 8 : 20;
   const right = plain ? 0 : 4;
@@ -110,7 +111,11 @@ export function LineChart({
   }
 
   return (
-    <div className={plain ? 'chart plain' : 'chart'} ref={containerRef}>
+    <div
+      className={plain ? 'chart plain' : 'chart'}
+      style={{ '--height': `${usual}px` } as CSSProperties}
+      ref={containerRef}
+    >
       <svg
         role="img"
         aria-label={[label, ...summary].join('. ')}
@@ -216,19 +221,20 @@ function valueTicks(values: number[], unit: number): number[] {
   return Array.from({ length: Math.ceil(high / step) - first + 1 }, (_, index) => (first + index) * step + 0);
 }
 
-/** The width of the element the returned ref is given to. */
-function useWidth() {
+/** The size of the element the returned ref is given to. */
+function useSize(height: number) {
   const ref = useRef<HTMLDivElement>(null);
-  const [width, setWidth] = useState(360);
+  const [size, setSize] = useState({ width: 360, height });
 
   useEffect(() => {
     if (typeof ResizeObserver === 'undefined') return;
     const observer = new ResizeObserver(([entry]) => {
-      if (entry!.contentRect.width > 0) setWidth(entry!.contentRect.width);
+      const { width, height } = entry!.contentRect;
+      if (width > 0 && height > 0) setSize({ width, height });
     });
     observer.observe(ref.current!);
     return () => observer.disconnect();
   }, []);
 
-  return [width, ref] as const;
+  return [size, ref] as const;
 }
