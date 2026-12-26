@@ -110,7 +110,8 @@ function Price({ security, file, period, onPeriod, held, currency }: PriceProps)
   const average = held.costPerShare === undefined ? undefined : Number(held.costPerShare);
   // far from the prices it would flatten them, and its height among them gives it away
   const level = !hidden && average !== undefined && isNear(average, values) ? average : undefined;
-  const marked = file.client.transactions.flatMap((transaction) => {
+  // the day of a purchase tells its price
+  const marked = hidden ? [] : file.client.transactions.flatMap((transaction) => {
     const { type } = transaction;
     const on = transactionDay(transaction);
     if (transaction.security !== security.uuid || !MARKS[type] || !first || on < first.day) return [];
@@ -178,6 +179,7 @@ function Price({ security, file, period, onPeriod, held, currency }: PriceProps)
 }
 
 function Movements({ client, uuid }: { client: PClient; uuid: string }) {
+  const hidden = use(AmountsHidden);
   const mask = useMask();
   const movements = client.transactions
     .filter((transaction) => transaction.security === uuid)
@@ -205,7 +207,7 @@ function Movements({ client, uuid }: { client: PClient; uuid: string }) {
               </span>
               <span className="number">{mask(formatMoney(movement.amount, movement.currencyCode))}</span>
               <span className="details secondary">
-                <span>{formatDay(transactionDay(movement))}</span>
+                {!hidden && <span>{formatDay(transactionDay(movement))}</span>}
                 {portfolios.size > 1 && where.length > 0 && <span>{where.join(' → ')}</span>}
               </span>
             </li>
