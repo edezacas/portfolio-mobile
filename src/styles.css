@@ -250,21 +250,21 @@ select option {
   padding: 9px 0;
 }
 
-.row:has(.return) {
+.row:has(.open) {
   position: relative;
 }
 
-.return {
-  min-width: 0;
+.open {
   min-height: 0;
   padding: 0;
   background: none;
   border-radius: 4px;
   font-weight: 400;
+  text-align: left;
 }
 
-/* the whole row is touched: the figure alone is too small for a finger */
-.return::after {
+/* the whole row is touched, not only the name */
+.open::after {
   position: absolute;
   inset: 0;
   content: '';
@@ -847,6 +847,10 @@ body:has(.sheet[open]) {
 
 .rows {
   margin: 0;
+}
+
+.page > .rows {
+  margin-top: 16px;
 }
 
 .rows div {

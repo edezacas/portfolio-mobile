@@ -9,12 +9,14 @@ import { CompareScreen } from './screens/Compare';
 import { Connect } from './screens/Connect';
 import { FileChooser, type ChosenFile } from './screens/FileChooser';
 import { Home } from './screens/Home';
+import { Position } from './screens/Position';
 import { Unlock } from './screens/Unlock';
 import { formatDay } from './ui/formatters';
 import { Cross, Sheet } from './ui/Sheet';
 import { useFingerprint } from './useFingerprint';
 import { useNewVersion } from './useNewVersion';
 import { usePortfolioFiles } from './usePortfolioFiles';
+import { useScreen } from './useScreen';
 
 const FILES_KEY = 'portfolio.files';
 
@@ -41,7 +43,7 @@ function Session({ appKey }: { appKey: string }) {
   const [choosing, setChoosing] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
   const [active, setActive] = useState<string>();
-  const [comparing, setComparing] = useState(false);
+  const { screen, openScreen, closeScreen } = useScreen();
   const [adding, setAdding] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const menu = useRef<HTMLDivElement>(null);
@@ -107,7 +109,9 @@ function Session({ appKey }: { appKey: string }) {
   const path = files.find((file) => file.path === active)?.path ?? files[0]!.path;
   const { loading, needsPassword, error: fileError, data } = portfolios.state(path);
   const open = portfolios.open(path);
-  const Screen = comparing ? CompareScreen : Home;
+  const comparing = screen === 'compare';
+  // a newer version of the file may no longer have it
+  const security = open?.client.securities.find(({ uuid }) => typeof screen === 'object' && uuid === screen.position);
   const shortName = (name: string) => name.replace(/\.portfolio$/i, '');
 
   function choose(action: () => void) {
@@ -117,10 +121,10 @@ function Session({ appKey }: { appKey: string }) {
 
   return (
     <div className="app">
-      {comparing ? (
+      {comparing || security ? (
         <header className="top">
-          <h1>Rendimiento comparado</h1>
-          <button type="button" aria-label="Cerrar comparación" onClick={() => setComparing(false)}>
+          <h1 className="ellipsis">{security ? security.name : 'Rendimiento comparado'}</h1>
+          <button type="button" aria-label={security ? 'Cerrar posición' : 'Cerrar comparación'} onClick={closeScreen}>
             <Cross />
           </button>
         </header>
@@ -257,12 +261,25 @@ function Session({ appKey }: { appKey: string }) {
             </button>
           </div>
         )}
-        {open && <Screen key={path} file={open} period={period} onPeriod={setPeriod} />}
+        {open &&
+          (security ? (
+            <Position key={security.uuid} security={security} file={open} period={period} onPeriod={setPeriod} />
+          ) : comparing ? (
+            <CompareScreen key={path} file={open} period={period} onPeriod={setPeriod} />
+          ) : (
+            <Home
+              key={path}
+              file={open}
+              period={period}
+              onPeriod={setPeriod}
+              onPosition={(uuid) => openScreen({ position: uuid })}
+            />
+          ))}
       </main>
 
-      {!comparing && open && (
+      {!comparing && !security && open && (
         <nav className="bottom" aria-label="Acciones">
-          <button type="button" onClick={() => setComparing(true)}>
+          <button type="button" onClick={() => openScreen('compare')}>
             Comparar
           </button>
           <button type="button" className="primary" onClick={() => setAdding(true)}>

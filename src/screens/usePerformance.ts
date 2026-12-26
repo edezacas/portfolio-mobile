@@ -1,6 +1,8 @@
 import { useMemo } from 'react';
 import { firstTransactionDay, performance, securityPerformance } from '../domain/performance';
 import { periodStart, type Period } from '../domain/period';
+import { securityGain } from '../domain/position';
+import type { PClient } from '../format/client_pb';
 import { todayDay } from '../ui/formatters';
 import type { OpenFile } from '../usePortfolioFiles';
 
@@ -19,9 +21,28 @@ export function usePerformance({ client, converter }: OpenFile, period: Period) 
 /** The return of a security of the file over the same period, in the given currency. */
 export function useSecurityReturn({ client, converter }: OpenFile, period: Period, uuid: string, currency: string) {
   const today = todayDay();
-  return useMemo(() => {
-    // a file with a security in it has transactions
-    const start = periodStart(period, today, firstTransactionDay(client)!);
-    return securityPerformance(client, converter.with(currency), uuid, start, today).accumulated.at(-1)!;
-  }, [client, converter, period, uuid, currency, today]);
+  return useMemo(
+    () =>
+      securityPerformance(
+        client,
+        converter.with(currency),
+        uuid,
+        securityPeriodStart(client, period, today),
+        today,
+      ).accumulated.at(-1)!,
+    [client, converter, period, uuid, currency, today],
+  );
 }
+
+/** What a security of the file has earned over the same period, in the given currency. */
+export function useSecurityGain({ client, converter }: OpenFile, period: Period, uuid: string, currency: string) {
+  const today = todayDay();
+  return useMemo(
+    () => securityGain(client, converter.with(currency), uuid, securityPeriodStart(client, period, today), today),
+    [client, converter, period, uuid, currency, today],
+  );
+}
+
+/** That of the whole file, which has transactions if it holds a security. */
+const securityPeriodStart = (client: PClient, period: Period, today: number) =>
+  periodStart(period, today, firstTransactionDay(client)!);

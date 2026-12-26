@@ -202,7 +202,7 @@ describe('holdings', () => {
     });
 
     it.each([0, 1])('at date %i', (index) => {
-      const expected = fixture.holdings[index];
+      const { securities: _, ...expected } = fixture.holdings[index];
       const result = holdings(multi, createConverter(json('multi-rates.json'), 'EUR'), expected.day);
 
       expect({

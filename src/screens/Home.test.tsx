@@ -89,29 +89,11 @@ describe('home screen', () => {
 
     it('is that of the period, in the currency of the file', async () => {
       await openScreen({ [FIRST]: fixture('multi.portfolio') });
-      expect(content(await row(/Broker A/, 'Beta Inc'))).toContain('+13,84 % EUR');
+      expect(content(await row(/Broker A/, 'Beta Inc'))).toContain('+13,84 %');
+      // that of the security over the whole file
+      expect(content(await row(/Broker B/, 'Beta Inc'))).toContain('+13,84 %');
       await click('1M');
-      expect(content(await row(/Broker A/, 'Beta Inc'))).toContain('+11,82 % EUR');
-    });
-
-    it('changes to the currency of the security and back when touched, only there', async () => {
-      await openScreen({ [FIRST]: fixture('multi.portfolio') });
-      const beta = await row(/Broker A/, 'Beta Inc');
-      await user.click(within(beta).getByRole('button', { name: /ver en USD/ }));
-      expect(content(beta)).toContain('+15,69 % USD');
-      expect(content(beta)).toContain('604,27 €');
-      // the same security in the other portfolio has the same return, but was not touched
-      expect(content(await row(/Broker B/, 'Beta Inc'))).toContain('+13,84 % EUR');
-
-      await user.click(within(beta).getByRole('button', { name: /ver en EUR/ }));
-      expect(content(beta)).toContain('+13,84 % EUR');
-    });
-
-    it('has nothing to change in a security of the currency of the file', async () => {
-      await openScreen({ [FIRST]: fixture('multi.portfolio') });
-      const alpha = await row(/Broker A/, 'Alpha SE');
-      expect(content(alpha)).toMatch(/\+1,85 %(?! EUR)/);
-      expect(within(alpha).queryByRole('button')).toBeNull();
+      expect(content(await row(/Broker A/, 'Beta Inc'))).toContain('+11,82 %');
     });
   });
 

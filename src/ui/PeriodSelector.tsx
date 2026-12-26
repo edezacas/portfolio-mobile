@@ -9,6 +9,16 @@ const PERIODS: [Period, string][] = [
   ['ALL', 'Todo'],
 ];
 
+/** What each one is called next to a figure. */
+export const DURING: Record<Period, string> = {
+  '1M': 'en el último mes',
+  '6M': 'en los últimos 6 meses',
+  YTD: 'este año',
+  '1A': 'en el último año',
+  '3A': 'en los últimos 3 años',
+  ALL: 'desde el principio',
+};
+
 export function PeriodSelector({ period, onPeriod }: { period: Period; onPeriod(period: Period): void }) {
   return (
     <div role="group" aria-label="Periodo" className="periods">

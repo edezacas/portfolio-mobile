@@ -99,15 +99,24 @@ test('from connecting to adding a purchase', async ({ page }, testInfo) => {
   await expect(broker).toContainText('8,34567891');
   await fitsWidth(page);
 
-  // the whole row changes the currency of the return, not only the figure
-  const beta = broker.getByRole('listitem').filter({ hasText: 'Beta Inc' });
-  await expect(beta).toContainText('% EUR');
-  await beta.getByText('Beta Inc').click({ force: true });
-  await expect(beta).toContainText('% USD');
+  // the whole row opens the security, not only its name, and the back button returns to the same place of the list
+  const beta = page.getByRole('region', { name: /Broker B/ }).getByRole('listitem').filter({ hasText: 'Beta Inc' });
+  await beta.scrollIntoViewIfNeeded();
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  const scrolled = await page.evaluate(() => window.scrollY);
+  expect(scrolled).toBeGreaterThan(0);
+  await beta.locator('.details').click({ force: true });
+  await expect(page.getByRole('heading', { name: 'Beta Inc' })).toBeVisible();
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+  await page.getByRole('button', { name: 'USD' }).click();
+  await expect(page.getByTestId('total')).toContainText('US$');
   await fitsWidth(page);
+  await page.goBack();
+  await expect(broker).toBeVisible();
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(scrolled);
 
   await page.getByRole('button', { name: 'Añadir' }).click();
-  await page.getByRole('button', { name: 'Alpha SE' }).click();
+  await page.getByRole('button', { name: 'Alpha SE', exact: true }).click();
   await page.getByLabel('Participaciones').fill('10');
   await page.getByLabel('Precio (EUR)').fill('100');
   await page.getByLabel('Comisión (EUR)').fill('5');

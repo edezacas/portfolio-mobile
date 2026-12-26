@@ -188,10 +188,10 @@ describe('securityPerformance', () => {
     const converter = createConverter(json(`${name}-rates.json`), 'EUR', file.securities);
 
     for (const { start, end, securities } of json(`${name}.json`).intervals) {
-      for (const [uuid, returns] of Object.entries<Record<string, number>>(securities)) {
+      for (const [uuid, returns] of Object.entries<Record<string, { accumulated: number }>>(securities)) {
         for (const [currency, expected] of Object.entries(returns)) {
           const { accumulated } = securityPerformance(file, converter.with(currency), uuid, start, end);
-          expect(accumulated.at(-1), `${uuid} in ${currency} from ${start} to ${end}`).toBeCloseTo(expected, 9);
+          expect(accumulated.at(-1), `${uuid} in ${currency} from ${start} to ${end}`).toBeCloseTo(expected.accumulated, 9);
         }
       }
     }

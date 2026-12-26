@@ -17,6 +17,8 @@ import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
+import java.util.function.BiConsumer;
 import java.util.stream.Collectors;
 import name.abuchen.portfolio.model.*;
 import name.abuchen.portfolio.money.CurrencyConverter;
@@ -34,6 +36,8 @@ import name.abuchen.portfolio.snapshot.ClientSnapshot;
 import name.abuchen.portfolio.snapshot.PerformanceIndex;
 import name.abuchen.portfolio.snapshot.PortfolioSnapshot;
 import name.abuchen.portfolio.snapshot.SecurityPosition;
+import name.abuchen.portfolio.snapshot.security.LazySecurityPerformanceRecord;
+import name.abuchen.portfolio.snapshot.security.LazySecurityPerformanceSnapshot;
 import name.abuchen.portfolio.util.Interval;
 import org.eclipse.core.runtime.NullProgressMonitor;
 
@@ -256,6 +260,16 @@ public class Oracle
         trade(broker, usd, PortfolioTransaction.Type.SELL, date(7, 1), usa, 4_00000000L, 43000, 300, null)
                         .addUnit(new Transaction.Unit(Transaction.Unit.Type.TAX, Money.of("USD", 2100)));
         delivery(asia, PortfolioTransaction.Type.DELIVERY_OUTBOUND, date(7, 15), formosa, 12_50000000L, 700000);
+        // a sale that uses up more than one purchase, one of them from the other portfolio
+        trade(broker, usd, PortfolioTransaction.Type.BUY, date(7, 21), usa, 3_33333333L, 34100, 250, null);
+        move(asia, broker, date(7, 22), usa, 2_00000000L, "USD", 21000);
+        trade(broker, eur, PortfolioTransaction.Type.SELL, date(7, 23), usa, 8_12345678L, 71000, 290, "USD 0.9300");
+        // part of a purchase moves away and the rest is partly sold
+        move(broker, asia, date(7, 24), london, 40_00000001L, "GBX", 4800000);
+        trade(broker, eur, PortfolioTransaction.Type.SELL, date(7, 25), london, 33_33333333L, 47000, 0, "GBX 0.0117");
+        // on the same day, what comes in counts before what goes out, whatever the order in the file
+        delivery(broker, PortfolioTransaction.Type.DELIVERY_OUTBOUND, date(7, 28), franc, 27_00000000L, 250000);
+        delivery(broker, PortfolioTransaction.Type.DELIVERY_INBOUND, date(7, 28), franc, 30_00000000L, 280000);
         cash(twd, date(8, 1), AccountTransaction.Type.INTEREST, 4321);
         cash(aed, date(8, 4), AccountTransaction.Type.REMOVAL, 25000);
         AccountTransaction dividend = cash(usd, date(8, 5), AccountTransaction.Type.DIVIDENDS, 1700);
@@ -382,13 +396,7 @@ public class Oracle
         trade(a, eur, PortfolioTransaction.Type.BUY, date(3, 3), late, 33_33333333L, 70000, 0, null);
         transfer(eur, usd, date(3, 10), 100000, 108765);
 
-        PortfolioTransferEntry move = new PortfolioTransferEntry(a, b);
-        move.setDate(date(4, 7).atStartOfDay());
-        move.setSecurity(beta);
-        move.setShares(5_00000000L);
-        move.setCurrencyCode("USD");
-        move.setAmount(29000);
-        move.insert();
+        move(a, b, date(4, 7), beta, 5_00000000L, "USD", 29000);
 
         delivery(b, PortfolioTransaction.Type.DELIVERY_INBOUND, date(5, 5), alpha, 3_00000000L, 31000);
         // Saturday: no price and no rate on the day itself
@@ -509,6 +517,18 @@ public class Oracle
         entry.insert();
     }
 
+    private static void move(Portfolio from, Portfolio to, LocalDate date, Security security, long shares,
+                    String currency, long amount)
+    {
+        PortfolioTransferEntry entry = new PortfolioTransferEntry(from, to);
+        entry.setDate(date.atStartOfDay());
+        entry.setSecurity(security);
+        entry.setShares(shares);
+        entry.setCurrencyCode(currency);
+        entry.setAmount(amount);
+        entry.insert();
+    }
+
     private static void delivery(Portfolio portfolio, PortfolioTransaction.Type type, LocalDate date,
                     Security security, long shares, long amount)
     {
@@ -611,6 +631,14 @@ public class Oracle
                             return map;
                         }).toList());
         result.put("total", snapshot.getMonetaryAssets().getAmount());
+        // from before the first transaction
+        result.put("securities", securities(client, converter, date(1, 1), date, (record, map) -> {
+            map.put("shares", record.getSharesHeld());
+            map.put("price", record.getQuoteInTermCurrency().getAmount());
+            map.put("value", record.getMarketValue().getAmount());
+            map.put("cost", record.getCost(CostMethod.FIFO, TaxesAndFees.INCLUDED).getAmount());
+            map.put("costPerShare", record.getCostPerSharesHeld(CostMethod.FIFO, TaxesAndFees.INCLUDED).getAmount());
+        }));
         return result;
     }
 
@@ -657,19 +685,32 @@ public class Oracle
             series.put(security.getUUID(), map);
         }
         result.put("benchmarks", series);
-        Map<String, Object> returns = new LinkedHashMap<>();
+        result.put("securities", securities(client, converter, start, end, (record, map) -> {
+            map.put("accumulated", record.getTrueTimeWeightedRateOfReturn());
+            map.put("gain", record.getDelta().getAmount());
+        }));
+        return result;
+    }
+
+    /** What the desktop says of each security, by uuid and then by currency: the one of the file and its own. */
+    private static Map<String, Object> securities(Client client, CurrencyConverter converter, LocalDate start,
+                    LocalDate end, BiConsumer<LazySecurityPerformanceRecord, Map<String, Object>> describe)
+    {
+        Map<String, Map<String, Object>> result = new TreeMap<>();
         for (Security security : client.getSecurities())
         {
             if (security.getTransactions(client).isEmpty())
                 continue;
-            Map<String, Object> map = new LinkedHashMap<>();
             for (String currency : List.of(client.getBaseCurrency(), security.getCurrencyCode()))
-                map.put(currency, PerformanceIndex.forInvestment(client, converter.with(currency), security,
-                                Interval.of(start, end), new ArrayList<>()).getFinalAccumulatedPercentage());
-            returns.put(security.getUUID(), map);
+                LazySecurityPerformanceSnapshot.create(client, converter.with(currency), Interval.of(start, end))
+                                .getRecords().stream().filter(r -> r.getSecurity() == security).forEach(record -> {
+                                    Map<String, Object> map = new LinkedHashMap<>();
+                                    describe.accept(record, map);
+                                    result.computeIfAbsent(security.getUUID(), u -> new LinkedHashMap<>())
+                                                    .put(currency, map);
+                                });
         }
-        result.put("securities", returns);
-        return result;
+        return new LinkedHashMap<>(result);
     }
 
     private static void save(Client client, File file, SaveFlag format, SaveFlag keyLength) throws Exception
