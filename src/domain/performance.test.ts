@@ -5,7 +5,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { PClientSchema, PTransaction_Type as Type, PTransactionUnit_Type as Unit, type PClient } from '../format/client_pb';
 import { openPortfolioFile } from '../format/portfolioFile';
 import { holdings } from './holdings';
-import { firstTransactionDay, performance } from './performance';
+import { firstTransactionDay, performance, securityPerformance } from './performance';
 import { createConverter } from './rates';
 
 const json = (name: string) => JSON.parse(readFileSync(`test/fixtures/${name}`, 'utf8'));
@@ -179,5 +179,21 @@ describe('performance', () => {
       const expected = fixture.intervals[0];
       expect(expected.days.map((day: number) => Number(holdings(multi, converter, day).total))).toEqual(expected.totals);
     });
+  });
+});
+
+describe('securityPerformance', () => {
+  it.each(['multi', 'fx'])('returns what the desktop does, in both currencies, in %s', async (name) => {
+    const { client: file } = await openPortfolioFile(new Uint8Array(readFileSync(`test/fixtures/${name}.portfolio`)), 'contraseña-ñ1');
+    const converter = createConverter(json(`${name}-rates.json`), 'EUR', file.securities);
+
+    for (const { start, end, securities } of json(`${name}.json`).intervals) {
+      for (const [uuid, returns] of Object.entries<Record<string, number>>(securities)) {
+        for (const [currency, expected] of Object.entries(returns)) {
+          const { accumulated } = securityPerformance(file, converter.with(currency), uuid, start, end);
+          expect(accumulated.at(-1), `${uuid} in ${currency} from ${start} to ${end}`).toBeCloseTo(expected, 9);
+        }
+      }
+    }
   });
 });

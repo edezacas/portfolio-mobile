@@ -99,6 +99,13 @@ test('from connecting to adding a purchase', async ({ page }, testInfo) => {
   await expect(broker).toContainText('8,34567891');
   await fitsWidth(page);
 
+  // the whole row changes the currency of the return, not only the figure
+  const beta = broker.getByRole('listitem').filter({ hasText: 'Beta Inc' });
+  await expect(beta).toContainText('% EUR');
+  await beta.getByText('Beta Inc').click({ force: true });
+  await expect(beta).toContainText('% USD');
+  await fitsWidth(page);
+
   await page.getByRole('button', { name: 'Añadir' }).click();
   await page.getByRole('button', { name: 'Alpha SE' }).click();
   await page.getByLabel('Participaciones').fill('10');

@@ -79,6 +79,42 @@ describe('home screen', () => {
     expect(rows.find((row) => row.startsWith('Beta Inc'))).toContain('2,2 %');
   });
 
+  describe('return of each position', () => {
+    // the values of multi.json for the intervals that end on 2025-12-24
+    const row = async (portfolio: RegExp, name: string) => {
+      const region = await screen.findByRole('region', { name: portfolio }, { timeout: 4000 });
+      return within(region).getByText(name).closest('li')!;
+    };
+    const content = (element: HTMLElement) => element.textContent!.replace(/\s/g, ' ');
+
+    it('is that of the period, in the currency of the file', async () => {
+      await openScreen({ [FIRST]: fixture('multi.portfolio') });
+      expect(content(await row(/Broker A/, 'Beta Inc'))).toContain('+13,84 % EUR');
+      await click('1M');
+      expect(content(await row(/Broker A/, 'Beta Inc'))).toContain('+11,82 % EUR');
+    });
+
+    it('changes to the currency of the security and back when touched, only there', async () => {
+      await openScreen({ [FIRST]: fixture('multi.portfolio') });
+      const beta = await row(/Broker A/, 'Beta Inc');
+      await user.click(within(beta).getByRole('button', { name: /ver en USD/ }));
+      expect(content(beta)).toContain('+15,69 % USD');
+      expect(content(beta)).toContain('604,27 €');
+      // the same security in the other portfolio has the same return, but was not touched
+      expect(content(await row(/Broker B/, 'Beta Inc'))).toContain('+13,84 % EUR');
+
+      await user.click(within(beta).getByRole('button', { name: /ver en EUR/ }));
+      expect(content(beta)).toContain('+13,84 % EUR');
+    });
+
+    it('has nothing to change in a security of the currency of the file', async () => {
+      await openScreen({ [FIRST]: fixture('multi.portfolio') });
+      const alpha = await row(/Broker A/, 'Alpha SE');
+      expect(content(alpha)).toMatch(/\+1,85 %(?! EUR)/);
+      expect(within(alpha).queryByRole('button')).toBeNull();
+    });
+  });
+
   it('dates the prices: the newest among what is held today', async () => {
     await openScreen({ [FIRST]: await datedPortfolio() });
     await screen.findByText('Precios a 10/12/2025', undefined, { timeout: 4000 });

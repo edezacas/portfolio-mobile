@@ -243,7 +243,8 @@ public class Oracle
         cash(aed, date(1, 13), AccountTransaction.Type.DEPOSIT, 527500);
         cash(chf, date(1, 14), AccountTransaction.Type.DEPOSIT, 100000);
         trade(broker, usd, PortfolioTransaction.Type.BUY, date(2, 3), usa, 10_00000000L, 100500, 500, null);
-        trade(asia, twd, PortfolioTransaction.Type.BUY, date(2, 10), formosa, 100_00000000L, 5800000, 2000, null);
+        trade(asia, twd, PortfolioTransaction.Type.BUY, date(2, 10), formosa, 100_00000000L, 5800000, 2000, null)
+                        .addUnit(new Transaction.Unit(Transaction.Unit.Type.TAX, Money.of("TWD", 90000)));
         trade(broker, aed, PortfolioTransaction.Type.BUY, date(2, 17), dubai, 150_50000000L, 186000, 700, null);
         trade(broker, eur, PortfolioTransaction.Type.BUY, date(3, 3), london, 100_12345678L, 146000, 700,
                         "GBX 0.0119");
@@ -252,10 +253,18 @@ public class Oracle
         delivery(asia, PortfolioTransaction.Type.DELIVERY_INBOUND, date(5, 6), usa, 2_00000000L, 22000);
         transfer(eur, usd, date(6, 10), 100000, 108765);
         cash(eur, date(6, 14), AccountTransaction.Type.DEPOSIT, 500000);
-        trade(broker, usd, PortfolioTransaction.Type.SELL, date(7, 1), usa, 4_00000000L, 43000, 300, null);
+        trade(broker, usd, PortfolioTransaction.Type.SELL, date(7, 1), usa, 4_00000000L, 43000, 300, null)
+                        .addUnit(new Transaction.Unit(Transaction.Unit.Type.TAX, Money.of("USD", 2100)));
         delivery(asia, PortfolioTransaction.Type.DELIVERY_OUTBOUND, date(7, 15), formosa, 12_50000000L, 700000);
         cash(twd, date(8, 1), AccountTransaction.Type.INTEREST, 4321);
         cash(aed, date(8, 4), AccountTransaction.Type.REMOVAL, 25000);
+        AccountTransaction dividend = cash(usd, date(8, 5), AccountTransaction.Type.DIVIDENDS, 1700);
+        dividend.setSecurity(usa);
+        dividend.addUnit(new Transaction.Unit(Transaction.Unit.Type.TAX, Money.of("USD", 300)));
+        cash(usd, date(8, 6), AccountTransaction.Type.FEES, 1200).setSecurity(usa);
+        cash(usd, date(8, 7), AccountTransaction.Type.FEES_REFUND, 450).setSecurity(usa);
+        cash(usd, date(8, 8), AccountTransaction.Type.TAXES, 800).setSecurity(usa);
+        cash(usd, date(8, 11), AccountTransaction.Type.TAX_REFUND, 350).setSecurity(usa);
 
         fixUuids(client);
         client.getSettings().getConfigurationSet("PerformanceChartView-PICKER")
@@ -461,8 +470,8 @@ public class Oracle
     }
 
     /** @param forex "CUR rate" when the security currency differs from the account currency */
-    private static void trade(Portfolio portfolio, Account account, PortfolioTransaction.Type type, LocalDate date,
-                    Security security, long shares, long amount, long fee, String forex)
+    private static PortfolioTransaction trade(Portfolio portfolio, Account account, PortfolioTransaction.Type type,
+                    LocalDate date, Security security, long shares, long amount, long fee, String forex)
     {
         BuySellEntry entry = new BuySellEntry(portfolio, account);
         entry.setType(type);
@@ -484,6 +493,7 @@ public class Oracle
                             Money.of(account.getCurrencyCode(), gross), Money.of(parts[0], foreign), rate));
         }
         entry.insert();
+        return entry.getPortfolioTransaction();
     }
 
     private static void transfer(Account from, Account to, LocalDate date, long amount, long received)
@@ -647,6 +657,18 @@ public class Oracle
             series.put(security.getUUID(), map);
         }
         result.put("benchmarks", series);
+        Map<String, Object> returns = new LinkedHashMap<>();
+        for (Security security : client.getSecurities())
+        {
+            if (security.getTransactions(client).isEmpty())
+                continue;
+            Map<String, Object> map = new LinkedHashMap<>();
+            for (String currency : List.of(client.getBaseCurrency(), security.getCurrencyCode()))
+                map.put(currency, PerformanceIndex.forInvestment(client, converter.with(currency), security,
+                                Interval.of(start, end), new ArrayList<>()).getFinalAccumulatedPercentage());
+            returns.put(security.getUUID(), map);
+        }
+        result.put("securities", returns);
         return result;
     }
 

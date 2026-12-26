@@ -250,6 +250,26 @@ select option {
   padding: 9px 0;
 }
 
+.row:has(.return) {
+  position: relative;
+}
+
+.return {
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  background: none;
+  border-radius: 4px;
+  font-weight: 400;
+}
+
+/* the whole row is touched: the figure alone is too small for a finger */
+.return::after {
+  position: absolute;
+  inset: 0;
+  content: '';
+}
+
 .row > .number {
   font-weight: 600;
 }
@@ -274,9 +294,15 @@ select option {
   grid-column: 1 / -1;
   display: flex;
   flex-wrap: wrap;
-  justify-content: space-between;
   column-gap: 12px;
   font-size: 0.85rem;
+}
+
+/* together at the end, also when they take their own line */
+.figures {
+  display: flex;
+  gap: 12px;
+  margin-left: auto;
 }
 
 .details.end {

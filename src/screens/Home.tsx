@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { holdings, type Holdings } from '../domain/holdings';
+import { holdings, type Holdings, type Position } from '../domain/holdings';
 import type { Period } from '../domain/period';
 import {
   formatDay,
@@ -13,8 +13,8 @@ import {
 } from '../ui/formatters';
 import { LineChart } from '../ui/LineChart';
 import { PeriodSelector } from '../ui/PeriodSelector';
-import type { ScreenProps } from '../usePortfolioFiles';
-import { NO_TRANSACTIONS, usePerformance } from './usePerformance';
+import type { OpenFile, ScreenProps } from '../usePortfolioFiles';
+import { NO_TRANSACTIONS, usePerformance, useSecurityReturn } from './usePerformance';
 
 const DURING: Record<Period, string> = {
   '1M': 'en el último mes',
@@ -37,7 +37,7 @@ export function Home({ file, period, onPeriod }: ScreenProps) {
       </p>
       <Gain file={file} period={period} onPeriod={onPeriod} />
       {held.pricesDay !== undefined && <p className="priced secondary">Precios a {formatDay(held.pricesDay)}</p>}
-      <Positions held={held} currency={client.baseCurrency} />
+      <Positions held={held} file={file} period={period} />
     </>
   );
 }
@@ -79,7 +79,14 @@ function Gain({ file, period, onPeriod }: ScreenProps) {
   );
 }
 
-function Positions({ held: { total, pricesDay, portfolios, accounts }, currency }: { held: Holdings; currency: string }) {
+interface PositionsProps {
+  held: Holdings;
+  file: OpenFile;
+  period: Period;
+}
+
+function Positions({ held: { total, pricesDay, portfolios, accounts }, file, period }: PositionsProps) {
+  const currency = file.client.baseCurrency;
   const base = (cents: bigint) => formatMoney(cents, currency);
   const weight = (cents: bigint) => Number(cents) / Number(total);
   const largest = Math.max(...portfolios.flatMap(({ positions }) => positions.map((position) => Number(position.baseValue))));
@@ -106,8 +113,11 @@ function Positions({ held: { total, pricesDay, portfolios, accounts }, currency 
                       {formatShares(position.shares)} × {formatPrice(position.price, position.currency || currency)}
                     </span>
                     {position.priceDay < pricesDay! && <span>{formatDay(position.priceDay)}</span>}
-                    {/* a share of nothing, or of a debt, says nothing */}
-                    {total > 0n && <span>{formatWeight(weight(position.baseValue))}</span>}
+                    <span className="figures">
+                      {/* a share of nothing, or of a debt, says nothing */}
+                      {total > 0n && <span>{formatWeight(weight(position.baseValue))}</span>}
+                      <Return file={file} period={period} position={position} />
+                    </span>
                   </span>
                   {largest > 0 && (
                     <span className="bar" aria-hidden="true">
@@ -141,5 +151,26 @@ function Positions({ held: { total, pricesDay, portfolios, accounts }, currency 
 
       {portfolios.length === 0 && accounts.length === 0 && <p>Este fichero no tiene posiciones ni saldos.</p>}
     </>
+  );
+}
+
+/** What a position has earned in the period; touching it changes to the currency of the security and back. */
+function Return({ file, period, position }: { file: OpenFile; period: Period; position: Position }) {
+  const base = file.client.baseCurrency;
+  const [own, setOwn] = useState(false);
+  const foreign = position.currency !== '' && position.currency !== base;
+  const [shown, other] = own && foreign ? [position.currency, base] : [base, position.currency];
+  const percent = formatPercent(useSecurityReturn(file, period, position.uuid, shown));
+
+  if (!foreign) return <span>{percent}</span>;
+  return (
+    <button
+      type="button"
+      className="return"
+      aria-label={`${percent} ${shown}, ver en ${other}`}
+      onClick={() => setOwn(!own)}
+    >
+      {percent} {shown}
+    </button>
   );
 }

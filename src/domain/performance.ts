@@ -1,4 +1,9 @@
-import { PTransaction_Type as Type, type PClient } from '../format/client_pb';
+import {
+  PTransaction_Type as Type,
+  PTransactionUnit_Type as Unit,
+  type PClient,
+  type PTransaction,
+} from '../format/client_pb';
 import { accountEntries, securityHolding, shareEntries, transactionDay } from './holdings';
 import type { Converter } from './rates';
 
@@ -69,6 +74,58 @@ export function performance(client: PClient, converter: Converter, startDay: num
   }
 
   return { days, totals, accumulated, cash };
+}
+
+/** The performance of one security over all portfolios, in the currency of the converter. */
+export function securityPerformance(
+  client: PClient,
+  converter: Converter,
+  uuid: string,
+  startDay: number,
+  endDay: number,
+): Performance {
+  const only = {
+    ...client,
+    securities: client.securities.filter((security) => security.uuid === uuid),
+    transactions: client.transactions.filter((transaction) => transaction.security === uuid).flatMap(asInvestment),
+  };
+  return performance(only, converter, startDay, endDay);
+}
+
+/**
+ * A movement of a security as the desktop counts it for the security alone: the money comes from outside and leaves
+ * at once, without the taxes.
+ */
+function asInvestment(transaction: PTransaction): PTransaction[] {
+  const { type, amount } = transaction;
+  const taxes = transaction.units
+    .filter((unit) => unit.type === Unit.TAX)
+    .reduce((sum, unit) => sum + unit.amount, 0n);
+  const untaxed = (as: Type, amount: bigint): PTransaction => ({
+    ...transaction,
+    type: as,
+    amount,
+    units: transaction.units.filter((unit) => unit.type !== Unit.TAX),
+  });
+
+  switch (type) {
+    case Type.PURCHASE:
+    case Type.INBOUND_DELIVERY:
+      return [untaxed(Type.INBOUND_DELIVERY, amount - taxes)];
+    case Type.SALE:
+    case Type.OUTBOUND_DELIVERY:
+      return [untaxed(Type.OUTBOUND_DELIVERY, amount + taxes)];
+    case Type.SECURITY_TRANSFER:
+      return [transaction];
+    case Type.DIVIDEND:
+      return [untaxed(type, amount + taxes), untaxed(Type.REMOVAL, amount + taxes)];
+    case Type.FEE:
+      return [transaction, { ...transaction, type: Type.DEPOSIT }];
+    case Type.FEE_REFUND:
+      return [transaction, { ...transaction, type: Type.REMOVAL }];
+    default:
+      return [];
+  }
 }
 
 export function firstTransactionDay(client: PClient): number | undefined {
