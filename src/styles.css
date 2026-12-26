@@ -298,11 +298,31 @@ select option {
   font-size: 0.85rem;
 }
 
-/* together at the end, also when they take their own line */
-.figures {
+.figure {
   display: flex;
-  gap: 12px;
+  align-items: center;
+  gap: 4px;
+}
+
+.figure .icon {
+  width: 14px;
+  height: 14px;
+}
+
+/* at the end, also when it takes its own line */
+.return {
   margin-left: auto;
+  color: var(--text);
+  font-weight: 600;
+}
+
+.return .icon {
+  stroke: var(--accent);
+  stroke-width: 2.5;
+}
+
+.return .down {
+  transform: scaleY(-1);
 }
 
 .details.end {

@@ -107,15 +107,21 @@ function Positions({ held: { total, pricesDay, portfolios, accounts }, file, per
                   </button>
                   <span className="number">{base(position.baseValue)}</span>
                   <span className="details secondary">
+                    {/* a share of nothing, or of a debt, says nothing */}
+                    {total > 0n && (
+                      <span className="figure">
+                        <svg className="icon" viewBox="0 0 24 24" aria-hidden="true">
+                          <path d="M10 5a8.5 8.5 0 1 0 9 9h-9z" />
+                          <path d="M14.5 2.5a7 7 0 0 1 7 7h-7z" />
+                        </svg>
+                        {formatWeight(weight(position.baseValue))}
+                      </span>
+                    )}
                     <span>
                       {formatShares(position.shares)} × {formatPrice(position.price, position.currency || currency)}
                     </span>
                     {position.priceDay < pricesDay! && <span>{formatDay(position.priceDay)}</span>}
-                    <span className="figures">
-                      {/* a share of nothing, or of a debt, says nothing */}
-                      {total > 0n && <span>{formatWeight(weight(position.baseValue))}</span>}
-                      <Return file={file} period={period} uuid={position.uuid} />
-                    </span>
+                    <Return file={file} period={period} uuid={position.uuid} />
                   </span>
                   {largest > 0 && (
                     <span className="bar" aria-hidden="true">
@@ -153,5 +159,17 @@ function Positions({ held: { total, pricesDay, portfolios, accounts }, file, per
 }
 
 function Return({ file, period, uuid }: Pick<HomeProps, 'file' | 'period'> & { uuid: string }) {
-  return <span>{formatPercent(useSecurityReturn(file, period, uuid, file.client.baseCurrency))}</span>;
+  const accumulated = useSecurityReturn(file, period, uuid, file.client.baseCurrency);
+  const text = formatPercent(accumulated);
+  return (
+    <span className="figure return">
+      {/* as it reads: one that rounds to zero has no sign */}
+      {/^[+-]/.test(text) && (
+        <svg className={accumulated < 0 ? 'icon down' : 'icon'} viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M3 17l6-6 4 4 8-8M15 7h6v6" />
+        </svg>
+      )}
+      {text}
+    </span>
+  );
 }

@@ -95,6 +95,19 @@ describe('home screen', () => {
       await click('1M');
       expect(content(await row(/Broker A/, 'Beta Inc'))).toContain('+11,82 %');
     });
+
+    it('goes last, away from the weight, with an arrow up or down', async () => {
+      await openScreen({ [FIRST]: fixture('multi.portfolio') });
+      const details = (item: HTMLElement) => item.querySelector<HTMLElement>('.details')!;
+      const falls = (item: HTMLElement) => details(item).querySelector('.return svg')!.classList.contains('down');
+
+      const beta = await row(/Broker A/, 'Beta Inc');
+      expect(content(details(beta))).toMatch(/^2,2 %10,25 × .*\+13,84 %$/);
+      expect(falls(beta)).toBe(false);
+      const epsilon = await row(/Broker B/, 'Epsilon Corp');
+      expect(content(details(epsilon))).toMatch(/-0,55 %$/);
+      expect(falls(epsilon)).toBe(true);
+    });
   });
 
   it('dates the prices: the newest among what is held today', async () => {
