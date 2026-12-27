@@ -154,12 +154,19 @@ button:disabled {
   font-size: 1.25rem;
 }
 
+.top > .eye {
+  flex: none;
+  margin-left: auto;
+  color: var(--secondary);
+}
+
 .top h1 {
   font-size: 1.1rem;
 }
 
 .file {
   position: relative;
+  min-width: 0;
   max-width: 75%;
 }
 

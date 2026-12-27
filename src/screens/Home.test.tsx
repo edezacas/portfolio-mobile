@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { create } from '@bufbuild/protobuf';
-import { render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { StrictMode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -108,6 +108,25 @@ describe('home screen', () => {
       expect(content(details(epsilon))).toMatch(/-0,55 %$/);
       expect(falls(epsilon)).toBe(true);
     });
+  });
+
+  it('hides the amounts and the shares, also the next time, until asked to show them', async () => {
+    await openScreen({ [FIRST]: fixture('multi.portfolio') });
+    await gain();
+    await click('Ocultar importes');
+    cleanup();
+    await openScreen({ [FIRST]: fixture('multi.portfolio') });
+    expect(await text('total')).toBe('•••• €');
+    expect(await gain()).toBe('•••• € +1,13 % este año');
+    const rows = screen.getAllByRole('listitem').map((row) => row.textContent!.replace(/\s/g, ' '));
+    expect(rows.find((row) => row.startsWith('Beta Inc'))).toMatch(/^Beta Inc•••• €2,2 %\+13,84 %$/);
+    // the subtotals and balances too
+    const page = screen.getByRole('main').textContent!.replace(/\s/g, ' ');
+    expect(page).not.toMatch(/\d (€|US\$|£|GBP)/);
+
+    await click('Mostrar importes');
+    expect(await text('total')).toBe('27.862,37 €');
+    expect(localStorage.getItem('portfolio.amountsHidden')).toBeNull();
   });
 
   it('dates the prices: the newest among what is held today', async () => {

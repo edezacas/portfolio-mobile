@@ -11,6 +11,7 @@ import { FileChooser, type ChosenFile } from './screens/FileChooser';
 import { Home } from './screens/Home';
 import { Position } from './screens/Position';
 import { Unlock } from './screens/Unlock';
+import { AmountsHidden } from './ui/amounts';
 import { formatDay } from './ui/formatters';
 import { Cross, Sheet } from './ui/Sheet';
 import { useFingerprint } from './useFingerprint';
@@ -19,6 +20,7 @@ import { usePortfolioFiles } from './usePortfolioFiles';
 import { useScreen } from './useScreen';
 
 const FILES_KEY = 'portfolio.files';
+const HIDDEN_KEY = 'portfolio.amountsHidden';
 
 export function App() {
   const appKey = import.meta.env.VITE_DROPBOX_APP_KEY;
@@ -45,6 +47,7 @@ function Session({ appKey }: { appKey: string }) {
   const [active, setActive] = useState<string>();
   const { screen, openScreen, closeScreen } = useScreen();
   const [adding, setAdding] = useState(false);
+  const [hidden, setHidden] = useState(() => localStorage.getItem(HIDDEN_KEY) !== null);
   const [menuOpen, setMenuOpen] = useState(false);
   const menu = useRef<HTMLDivElement>(null);
 
@@ -114,186 +117,211 @@ function Session({ appKey }: { appKey: string }) {
   const security = open?.client.securities.find(({ uuid }) => typeof screen === 'object' && uuid === screen.position);
   const shortName = (name: string) => name.replace(/\.portfolio$/i, '');
 
+  function toggleAmounts() {
+    if (hidden) localStorage.removeItem(HIDDEN_KEY);
+    else localStorage.setItem(HIDDEN_KEY, 'true');
+    setHidden(!hidden);
+  }
+
+  const eye = open && (
+    <button
+      type="button"
+      className="eye"
+      aria-label={hidden ? 'Mostrar importes' : 'Ocultar importes'}
+      onClick={toggleAmounts}
+    >
+      <svg className="icon" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M2 12q4-7 10-7t10 7q-4 7-10 7T2 12z" />
+        <circle cx="12" cy="12" r="3" />
+        {hidden && <path d="M4 3l16 18" />}
+      </svg>
+    </button>
+  );
+
   function choose(action: () => void) {
     setMenuOpen(false);
     action();
   }
 
   return (
-    <div className="app">
-      {comparing || security ? (
-        <header className="top">
-          <h1 className="ellipsis">{security ? security.name : 'Rendimiento comparado'}</h1>
-          <button type="button" aria-label={security ? 'Cerrar posición' : 'Cerrar comparación'} onClick={closeScreen}>
-            <Cross />
-          </button>
-        </header>
-      ) : (
-        <header className="top">
-          {files.length > 1 ? (
-            <div className="file">
-              <select aria-label="Fichero" value={path} onChange={(event) => setActive(event.target.value)}>
-                {files.map((file) => (
-                  <option key={file.path} value={file.path}>
-                    {shortName(file.name)}
-                  </option>
-                ))}
-              </select>
-              <svg className="icon" viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M6 9l6 6 6-6" />
-              </svg>
-            </div>
-          ) : (
-            <h1 className="file ellipsis">{shortName(files[0]!.name)}</h1>
-          )}
-          <div ref={menu}>
-            <button type="button" aria-label="Menú" aria-expanded={menuOpen} onClick={() => setMenuOpen(!menuOpen)}>
-              ⋮
+    <AmountsHidden value={hidden}>
+      <div className="app">
+        {comparing || security ? (
+          <header className="top">
+            <h1 className="ellipsis">{security ? security.name : 'Rendimiento comparado'}</h1>
+            {eye}
+            <button type="button" aria-label={security ? 'Cerrar posición' : 'Cerrar comparación'} onClick={closeScreen}>
+              <Cross />
             </button>
-            {menuOpen && (
-              <div className="menu card">
-                <button type="button" onClick={() => choose(() => portfolios.reload(path))}>
-                  Actualizar
-                </button>
-                <button type="button" onClick={() => choose(() => setChoosing(true))}>
-                  Cambiar ficheros
-                </button>
-                {fingerprint.active && (
-                  <button type="button" onClick={() => choose(fingerprint.forget)}>
-                    Dejar de usar la huella
+          </header>
+        ) : (
+          <header className="top">
+            {files.length > 1 ? (
+              <div className="file">
+                <select aria-label="Fichero" value={path} onChange={(event) => setActive(event.target.value)}>
+                  {files.map((file) => (
+                    <option key={file.path} value={file.path}>
+                      {shortName(file.name)}
+                    </option>
+                  ))}
+                </select>
+                <svg className="icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M6 9l6 6 6-6" />
+                </svg>
+              </div>
+            ) : (
+              <h1 className="file ellipsis">{shortName(files[0]!.name)}</h1>
+            )}
+            {eye}
+            <div ref={menu}>
+              <button type="button" aria-label="Menú" aria-expanded={menuOpen} onClick={() => setMenuOpen(!menuOpen)}>
+                ⋮
+              </button>
+              {menuOpen && (
+                <div className="menu card">
+                  <button type="button" onClick={() => choose(() => portfolios.reload(path))}>
+                    Actualizar
                   </button>
-                )}
-                <button type="button" onClick={() => choose(() => setAboutOpen(true))}>
-                  Acerca de
+                  <button type="button" onClick={() => choose(() => setChoosing(true))}>
+                    Cambiar ficheros
+                  </button>
+                  {fingerprint.active && (
+                    <button type="button" onClick={() => choose(fingerprint.forget)}>
+                      Dejar de usar la huella
+                    </button>
+                  )}
+                  <button type="button" onClick={() => choose(() => setAboutOpen(true))}>
+                    Acerca de
+                  </button>
+                  <button type="button" onClick={() => choose(signOut)}>
+                    Desconectar Dropbox
+                  </button>
+                </div>
+              )}
+            </div>
+          </header>
+        )}
+
+        <main className="page">
+          {install && (
+            <div role="status" className="card notice">
+              <p>
+                Hay una versión nueva de la app. Al actualizarla se vuelve a pedir la contraseña y se pierde lo que no
+                hayas guardado.
+              </p>
+              <button type="button" disabled={portfolios.saving} onClick={install}>
+                Actualizar la app
+              </button>
+            </div>
+          )}
+          {fingerprint.unsaved && (
+            <div role="status" className="card notice">
+              <p className="warning">
+                {fingerprint.unsaved.possible
+                  ? 'No se ha guardado la contraseña con la huella.'
+                  : 'Este móvil no permite guardar la contraseña con la huella.'}
+              </p>
+              {fingerprint.unsaved.possible && (
+                <button type="button" onClick={fingerprint.unsaved.retry}>
+                  Reintentar
                 </button>
-                <button type="button" onClick={() => choose(signOut)}>
-                  Desconectar Dropbox
+              )}
+              <button type="button" onClick={fingerprint.dismiss}>
+                {fingerprint.unsaved.possible ? 'Ahora no' : 'Entendido'}
+              </button>
+            </div>
+          )}
+          {/* the screen that says it is gone with the figures: without this the save would look failed */}
+          {!open && portfolios.saved(path) && (
+            <div role="status" className="card notice">
+              <p>Movimiento guardado</p>
+            </div>
+          )}
+          {loading && (
+            <p role="status">
+              {loading === 'rates' ? 'Esperando los tipos de cambio del BCE…' : data ? 'Actualizando…' : 'Cargando…'}
+            </p>
+          )}
+          {data && !loading && !data.unpriced && <p role="status">Esperando los precios de Yahoo…</p>}
+          {needsPassword ? (
+            <Unlock
+              key={path}
+              error={fileError}
+              canRemember={fingerprint.available}
+              onUnlock={(password, remember) =>
+                portfolios.unlock(path, password, () => {
+                  if (remember) void fingerprint.save(path, password);
+                })
+              }
+              takeLaunch={fingerprint.takeLaunch}
+              onFingerprint={
+                fingerprint.active ? async () => portfolios.unlockAll(await fingerprint.open()) : undefined
+              }
+            />
+          ) : (
+            fileError && (
+              <div role="alert" className="card notice">
+                <p className="error">{fileError}</p>
+                <button type="button" onClick={() => portfolios.reload(path)}>
+                  Reintentar
                 </button>
               </div>
-            )}
-          </div>
-        </header>
-      )}
-
-      <main className="page">
-        {install && (
-          <div role="status" className="card notice">
-            <p>
-              Hay una versión nueva de la app. Al actualizarla se vuelve a pedir la contraseña y se pierde lo que no
-              hayas guardado.
-            </p>
-            <button type="button" disabled={portfolios.saving} onClick={install}>
-              Actualizar la app
-            </button>
-          </div>
-        )}
-        {fingerprint.unsaved && (
-          <div role="status" className="card notice">
-            <p className="warning">
-              {fingerprint.unsaved.possible
-                ? 'No se ha guardado la contraseña con la huella.'
-                : 'Este móvil no permite guardar la contraseña con la huella.'}
-            </p>
-            {fingerprint.unsaved.possible && (
-              <button type="button" onClick={fingerprint.unsaved.retry}>
-                Reintentar
-              </button>
-            )}
-            <button type="button" onClick={fingerprint.dismiss}>
-              {fingerprint.unsaved.possible ? 'Ahora no' : 'Entendido'}
-            </button>
-          </div>
-        )}
-        {/* the screen that says it is gone with the figures: without this the save would look failed */}
-        {!open && portfolios.saved(path) && (
-          <div role="status" className="card notice">
-            <p>Movimiento guardado</p>
-          </div>
-        )}
-        {loading && (
-          <p role="status">
-            {loading === 'rates' ? 'Esperando los tipos de cambio del BCE…' : data ? 'Actualizando…' : 'Cargando…'}
-          </p>
-        )}
-        {data && !loading && !data.unpriced && <p role="status">Esperando los precios de Yahoo…</p>}
-        {needsPassword ? (
-          <Unlock
-            key={path}
-            error={fileError}
-            canRemember={fingerprint.available}
-            onUnlock={(password, remember) =>
-              portfolios.unlock(path, password, () => {
-                if (remember) void fingerprint.save(path, password);
-              })
-            }
-            takeLaunch={fingerprint.takeLaunch}
-            onFingerprint={
-              fingerprint.active ? async () => portfolios.unlockAll(await fingerprint.open()) : undefined
-            }
-          />
-        ) : (
-          fileError && (
-            <div role="alert" className="card notice">
-              <p className="error">{fileError}</p>
+            )
+          )}
+          {data?.ratesUntil !== undefined && (
+            <div role="status" className="card notice">
+              <p className="warning">
+                {`No se han podido actualizar los tipos de cambio. Se usan los del BCE hasta el ${formatDay(data.ratesUntil)}.`}
+              </p>
               <button type="button" onClick={() => portfolios.reload(path)}>
                 Reintentar
               </button>
             </div>
-          )
-        )}
-        {data?.ratesUntil !== undefined && (
-          <div role="status" className="card notice">
-            <p className="warning">
-              {`No se han podido actualizar los tipos de cambio. Se usan los del BCE hasta el ${formatDay(data.ratesUntil)}.`}
-            </p>
-            <button type="button" onClick={() => portfolios.reload(path)}>
-              Reintentar
-            </button>
-          </div>
-        )}
-        {data?.unpriced && data.unpriced.names.length > 0 && (
-          <div role="status" className="card notice">
-            <p className="warning">
-              {`No se han podido actualizar los precios${data.unpriced.all ? '' : ` de ${data.unpriced.names.join(', ')}`}. Se usan los últimos disponibles.`}
-            </p>
-            <button type="button" onClick={() => portfolios.reload(path)}>
-              Reintentar
-            </button>
-          </div>
-        )}
-        {open &&
-          (security ? (
-            <Position key={security.uuid} security={security} file={open} period={period} onPeriod={setPeriod} />
-          ) : comparing ? (
-            <CompareScreen key={path} file={open} period={period} onPeriod={setPeriod} />
-          ) : (
-            <Home
-              key={path}
-              file={open}
-              period={period}
-              onPeriod={setPeriod}
-              onPosition={(uuid) => openScreen({ position: uuid })}
-            />
-          ))}
-      </main>
+          )}
+          {data?.unpriced && data.unpriced.names.length > 0 && (
+            <div role="status" className="card notice">
+              <p className="warning">
+                {`No se han podido actualizar los precios${data.unpriced.all ? '' : ` de ${data.unpriced.names.join(', ')}`}. Se usan los últimos disponibles.`}
+              </p>
+              <button type="button" onClick={() => portfolios.reload(path)}>
+                Reintentar
+              </button>
+            </div>
+          )}
+          {open &&
+            (security ? (
+              <Position key={security.uuid} security={security} file={open} period={period} onPeriod={setPeriod} />
+            ) : comparing ? (
+              <CompareScreen key={path} file={open} period={period} onPeriod={setPeriod} />
+            ) : (
+              <Home
+                key={path}
+                file={open}
+                period={period}
+                onPeriod={setPeriod}
+                onPosition={(uuid) => openScreen({ position: uuid })}
+              />
+            ))}
+        </main>
 
-      {!comparing && !security && open && (
-        <nav className="bottom" aria-label="Acciones">
-          <button type="button" onClick={() => openScreen('compare')}>
-            Comparar
-          </button>
-          <button type="button" className="primary" onClick={() => setAdding(true)}>
-            Añadir
-          </button>
-        </nav>
-      )}
+        {!comparing && !security && open && (
+          <nav className="bottom" aria-label="Acciones">
+            <button type="button" onClick={() => openScreen('compare')}>
+              Comparar
+            </button>
+            <button type="button" className="primary" onClick={() => setAdding(true)}>
+              Añadir
+            </button>
+          </nav>
+        )}
 
-      {adding && open && (
-        <Sheet label="Nuevo movimiento" onClose={() => setAdding(false)}>
-          <AddMovement file={open} onClose={() => setAdding(false)} />
-        </Sheet>
-      )}
-    </div>
+        {adding && open && (
+          <Sheet label="Nuevo movimiento" onClose={() => setAdding(false)}>
+            <AddMovement file={open} onClose={() => setAdding(false)} />
+          </Sheet>
+        )}
+      </div>
+    </AmountsHidden>
   );
 }
 

@@ -1,5 +1,6 @@
-import { useMemo, useState } from 'react';
+import { use, useMemo, useState } from 'react';
 import { holdings, type Holdings } from '../domain/holdings';
+import { AmountsHidden, useMask } from '../ui/amounts';
 import {
   formatDay,
   formatMoney,
@@ -22,13 +23,14 @@ interface HomeProps extends ScreenProps {
 
 export function Home({ file, period, onPeriod, onPosition }: HomeProps) {
   const { client, converter } = file;
+  const mask = useMask();
   const today = todayDay();
   const held = useMemo(() => holdings(client, converter, today), [client, converter, today]);
 
   return (
     <>
       <p className="total" data-testid="total">
-        {formatMoney(held.total, client.baseCurrency)}
+        {mask(formatMoney(held.total, client.baseCurrency))}
       </p>
       <Gain file={file} period={period} onPeriod={onPeriod} />
       {held.pricesDay !== undefined && <p className="priced secondary">Precios a {formatDay(held.pricesDay)}</p>}
@@ -41,6 +43,7 @@ export function Home({ file, period, onPeriod, onPosition }: HomeProps) {
 function Gain({ file, period, onPeriod }: ScreenProps) {
   const result = usePerformance(file, period);
   const [day, setDay] = useState<number>();
+  const mask = useMask();
   if (!result) return <p>{NO_TRANSACTIONS}</p>;
 
   const { days, accumulated, cash } = result;
@@ -50,7 +53,7 @@ function Gain({ file, period, onPeriod }: ScreenProps) {
   return (
     <>
       <p className="gain" data-testid="gain" aria-live="polite">
-        <strong>{formatSignedMoney(cash.at(chosen)!, file.client.baseCurrency)}</strong>{' '}
+        <strong>{mask(formatSignedMoney(cash.at(chosen)!, file.client.baseCurrency))}</strong>{' '}
         <strong>{formatPercent(accumulated.at(chosen)!)}</strong>{' '}
         <span className="secondary">{chosen < 0 ? DURING[period] : `hasta el ${formatDay(day!)}`}</span>
       </p>
@@ -78,7 +81,9 @@ type PositionsProps = Pick<HomeProps, 'file' | 'period' | 'onPosition'> & { held
 
 function Positions({ held: { total, pricesDay, portfolios, accounts }, file, period, onPosition }: PositionsProps) {
   const currency = file.client.baseCurrency;
-  const base = (cents: bigint) => formatMoney(cents, currency);
+  const hidden = use(AmountsHidden);
+  const mask = useMask();
+  const base = (cents: bigint) => mask(formatMoney(cents, currency));
   const weight = (cents: bigint) => Number(cents) / Number(total);
   const largest = Math.max(...portfolios.flatMap(({ positions }) => positions.map((position) => Number(position.baseValue))));
 
@@ -117,10 +122,15 @@ function Positions({ held: { total, pricesDay, portfolios, accounts }, file, per
                         {formatWeight(weight(position.baseValue))}
                       </span>
                     )}
-                    <span>
-                      {formatShares(position.shares)} × {formatPrice(position.price, position.currency || currency)}
-                    </span>
-                    {position.priceDay < pricesDay! && <span>{formatDay(position.priceDay)}</span>}
+                    {/* without the shares, the price could be taken for the one that was paid */}
+                    {!hidden && (
+                      <>
+                        <span>
+                          {formatShares(position.shares)} × {formatPrice(position.price, position.currency || currency)}
+                        </span>
+                        {position.priceDay < pricesDay! && <span>{formatDay(position.priceDay)}</span>}
+                      </>
+                    )}
                     <Return file={file} period={period} uuid={position.uuid} />
                   </span>
                   {largest > 0 && (
@@ -143,7 +153,7 @@ function Positions({ held: { total, pricesDay, portfolios, accounts }, file, per
             {accounts.map((account) => (
               <li key={account.uuid} className="row">
                 <span className="ellipsis">{account.name}</span>
-                <span className="number">{formatMoney(account.balance, account.currency)}</span>
+                <span className="number">{mask(formatMoney(account.balance, account.currency))}</span>
                 {account.currency !== currency && (
                   <span className="details secondary end">{base(account.baseValue)}</span>
                 )}

@@ -1,8 +1,9 @@
-import { useMemo, useRef, useState } from 'react';
+import { use, useMemo, useRef, useState } from 'react';
 import { benchmarkSeries, desktopBenchmarks } from '../domain/benchmark';
 import { holdings } from '../domain/holdings';
 import { lastPriceDay } from '../domain/prices';
 import { missingRate } from '../domain/rates';
+import { AmountsHidden, useMask } from '../ui/amounts';
 import { chartImage, download, type Label } from '../ui/chartImage';
 import { currencySymbol, formatDay, formatPercent, formatSignedMoney, todayDay } from '../ui/formatters';
 import { LineChart } from '../ui/LineChart';
@@ -29,6 +30,8 @@ export function CompareScreen({ file, period, onPeriod }: ScreenProps) {
   const [choosing, setChoosing] = useState(false);
   const [inMoney, setInMoney] = useState(false);
   const [day, setDay] = useState<number>();
+  const hidden = use(AmountsHidden);
+  const mask = useMask();
   const chartRef = useRef<HTMLDivElement>(null);
 
   const securities = useMemo(
@@ -62,7 +65,8 @@ export function CompareScreen({ file, period, onPeriod }: ScreenProps) {
   if (!perf) return <p>{NO_TRANSACTIONS}</p>;
 
   const currency = client.baseCurrency;
-  const money = (cents: number, decimals?: number) => formatSignedMoney(BigInt(Math.round(cents)), currency, decimals);
+  const money = (cents: number, decimals?: number) =>
+    mask(formatSignedMoney(BigInt(Math.round(cents)), currency, decimals));
   const format = inMoney ? money : formatPercent;
   const label = inMoney ? `Ganancia (${currency})` : 'Rentabilidad comparada (%)';
 
@@ -147,7 +151,8 @@ export function CompareScreen({ file, period, onPeriod }: ScreenProps) {
             label={label}
             series={lines.filter(drawable)}
             format={format}
-            formatTick={(value) => format(value, 0)}
+            // a mask on every line of the scale would only be in the way
+            formatTick={(value) => (inMoney && hidden ? '' : format(value, 0))}
             unit={inMoney ? 1000 : 0.01}
             day={day}
             onDay={setDay}
