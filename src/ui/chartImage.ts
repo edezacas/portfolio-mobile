@@ -59,9 +59,11 @@ export function chartImage(title: string, labels: Label[], chart: SVGSVGElement)
   context.fillStyle = color('var(--page)');
   context.fillRect(0, 0, canvas.width, canvas.height);
 
+  // smaller when it does not fit in a narrow phone
   context.font = font(14);
+  context.font = font(Math.min(14, (14 * (right - MARGIN)) / context.measureText(title).width));
   context.fillStyle = secondary;
-  context.fillText(title, MARGIN, titleY, right - MARGIN);
+  context.fillText(title, MARGIN, titleY);
 
   for (const row of rows) {
     context.fillStyle = color(row.color);
