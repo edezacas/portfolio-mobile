@@ -104,7 +104,8 @@ export function CompareScreen({ file, period, onPeriod }: ScreenProps) {
 
   async function saveImage() {
     const chart = chartRef.current!.querySelector('svg')!;
-    const image = await chartImage(`${label} · hasta el ${formatDay(until)}`, labels, chart);
+    const title = [label, period === 'ALL' ? 'Todo' : period, `hasta el ${formatDay(until)}`].join(' • ');
+    const image = await chartImage(title, labels, chart);
     const date = new Date(until * 86_400_000).toISOString().slice(0, 10);
     if (image) download(image, `${portfolio.name} ${date}.png`);
   }
